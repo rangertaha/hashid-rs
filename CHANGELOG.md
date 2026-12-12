@@ -31,6 +31,7 @@ All notable changes to this project are kept here. The format follows
 - Cisco IOS type 8 and type 9 now name the john formats `pbkdf2-hmac-sha256` and `scrypt`; `cisco-ios` is not a john format.
 - SHA3-256 no longer names john `raw-keccak-256`, which is Keccak-256; that name moved to Keccak-256, and SHA3-512/Keccak-512 now name `raw-sha3`/`raw-keccak`.
 - bcrypt now requires the exact `$2?$NN$` + 53 character shape; longer or malformed strings with a bcrypt prefix used to match.
+- bcrypt with the original `$2$` prefix no longer names hashcat 3200 or john `bcrypt`; neither loads it.
 - Hex strings of a length no listed hash uses are no longer reported as Base64 encoding.
 - 48-character hex hashes now match Tiger-192 (john `tiger`), Haval-192 and macOS v10.4-v10.6 salted SHA1 (hashcat 122, john `xsha`).
 - Plain words such as `password` and strings with `=` before the end are no longer flagged as Base64 encoding; the check now wants trailing-only padding and mixed-case letters.

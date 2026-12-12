@@ -55,22 +55,21 @@ fn is_base64_text(h: &str) -> bool {
 }
 
 /// bcrypt: `$2$`, `$2a$`, `$2b$`, `$2x$` or `$2y$`, a two-digit cost, `$`, then
-/// 22 salt and 31 hash characters from the bcrypt base64 alphabet.
-fn is_bcrypt(h: &str) -> bool {
-    let rest = ["$2a$", "$2b$", "$2x$", "$2y$", "$2$"]
+/// 22 salt and 31 hash characters from the bcrypt base64 alphabet. Returns
+/// the version prefix.
+fn bcrypt_prefix(h: &str) -> Option<&'static str> {
+    let (prefix, rest) = ["$2a$", "$2b$", "$2x$", "$2y$", "$2$"]
         .iter()
-        .find_map(|p| h.strip_prefix(p));
-    let Some(rest) = rest else {
-        return false;
-    };
+        .find_map(|p| h.strip_prefix(p).map(|r| (*p, r)))?;
     let b = rest.as_bytes();
-    b.len() == 56
+    let ok = b.len() == 56
         && b[0].is_ascii_digit()
         && b[1].is_ascii_digit()
         && b[2] == b'$'
         && b[3..]
             .iter()
-            .all(|&c| c.is_ascii_alphanumeric() || c == b'.' || c == b'/')
+            .all(|&c| c.is_ascii_alphanumeric() || c == b'.' || c == b'/');
+    ok.then_some(prefix)
 }
 
 /// Return ranked candidate hash types for a single input string.
@@ -97,8 +96,19 @@ pub fn identify(input: &str) -> Vec<Candidate> {
 /// Prefixed or otherwise self-describing formats. Returns None when the input
 /// is not one of them, so the caller falls back to length matching.
 fn structured(h: &str) -> Option<Vec<Candidate>> {
-    if is_bcrypt(h) {
-        return Some(vec![Candidate::new("bcrypt", Some(3200), Some("bcrypt"))]);
+    match bcrypt_prefix(h) {
+        // hashcat 3200 and john's bcrypt format take only the lettered versions.
+        Some("$2$") => {
+            return Some(vec![Candidate::new(
+                "bcrypt $2$ (original version)",
+                None,
+                None,
+            )]);
+        }
+        Some(_) => {
+            return Some(vec![Candidate::new("bcrypt", Some(3200), Some("bcrypt"))]);
+        }
+        None => {}
     }
 
     if h.starts_with("$6$") {
@@ -518,6 +528,15 @@ mod tests {
             identify("$2y$12$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy")[0].name,
             "bcrypt"
         );
+    }
+
+    #[test]
+    fn original_bcrypt_version_names_no_tool() {
+        // Neither hashcat 3200 nor john's bcrypt format loads the `$2$` prefix.
+        let c = identify("$2$05$MBCzKhG1KhezLh.0LRa0Kuw12nLJtpHy6DIaU.JAnqJUDYspHC.Ou");
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].name, "bcrypt $2$ (original version)");
+        assert_eq!((c[0].hashcat, c[0].john.as_deref()), (None, None));
     }
 
     #[test]
