@@ -12,6 +12,7 @@ All notable changes to this project are kept here. The format follows
 - `--file` no longer stops silently at the first line that is not valid UTF-8, and stdin no longer rejects the whole input for one such line.
 - `--file` on a path that cannot be read (such as a directory) is now an error instead of empty output.
 - Passing a hash argument together with `--file` is now a usage error; the file used to be ignored without a warning.
+- MySQL 4.1+ hashes with a leading `*` are recognized in lowercase hex too.
 
 ## [0.1.0] - 2026-12-12
 

@@ -25,10 +25,6 @@ fn is_hex(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn is_upper_hex(s: &str) -> bool {
-    is_hex(s) && !s.bytes().any(|b| b.is_ascii_lowercase())
-}
-
 fn looks_base64(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()
@@ -219,7 +215,7 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
     // MySQL 4.1+ (SHA1 of SHA1), printed with a leading '*'
     if let Some(rest) = h.strip_prefix('*')
         && rest.len() == 40
-        && is_upper_hex(rest)
+        && is_hex(rest)
     {
         return Some(vec![Candidate::new(
             "MySQL 4.1+ (mysql5, double SHA1)",
@@ -436,6 +432,12 @@ mod tests {
     #[test]
     fn mysql5_star() {
         let c = identify("*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19");
+        assert_eq!(c[0].hashcat, Some(300));
+    }
+
+    #[test]
+    fn mysql5_star_lowercase() {
+        let c = identify("*2470c0c06dee42fd1618bb99005adca2ec9d1e19");
         assert_eq!(c[0].hashcat, Some(300));
     }
 
