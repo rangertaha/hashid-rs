@@ -151,8 +151,13 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
     if h.starts_with("$7$") {
         return Some(vec![Candidate::new("scrypt", None, Some("scrypt"))]);
     }
-    if h.starts_with("$scrypt$") || h.starts_with("SCRYPT:") {
-        return Some(vec![Candidate::new("scrypt", Some(8900), Some("scrypt"))]);
+    // hashcat's own scrypt format; john's scrypt takes only crypt forms.
+    if h.starts_with("SCRYPT:") {
+        return Some(vec![Candidate::new("scrypt", Some(8900), None)]);
+    }
+    // passlib's scrypt format, which neither tool reads directly.
+    if h.starts_with("$scrypt$") {
+        return Some(vec![Candidate::new("scrypt (passlib)", None, None)]);
     }
     // phpass: WordPress ($P$) and phpBB3 ($H$)
     if (h.starts_with("$P$") || h.starts_with("$H$")) && h.len() == 34 {
@@ -695,6 +700,25 @@ mod tests {
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].name, "scrypt");
         assert_eq!((c[0].hashcat, c[0].john.as_deref()), (None, Some("scrypt")));
+    }
+
+    #[test]
+    fn scrypt_forms_name_only_tools_that_take_them() {
+        let modes = |h: &str| {
+            let c = identify(h);
+            (c[0].hashcat, c[0].john.clone())
+        };
+        // hashcat 8900 takes SCRYPT:N:r:p:salt:hash; john takes neither form.
+        assert_eq!(
+            modes("SCRYPT:16384:8:1:OTEyNzU0ODg=:Cc8SPjRH1hFQhuIPCdF51uNGtJ2aOY/isuoMlMUsJ8c="),
+            (Some(8900), None)
+        );
+        assert_eq!(
+            modes(
+                "$scrypt$ln=16,r=8,p=1$aM15713r3Xsvxbi31lqr1Q$nFNh2CVHVjNldFVKDHDlm4CbdRSCdEBsjjJxD+iCs5E"
+            ),
+            (None, None)
+        );
     }
 
     #[test]
