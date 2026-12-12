@@ -266,6 +266,22 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         }
     }
 
+    // hashcat's checksum:seed form, 8 hex each, shared by its CRC32 (11500),
+    // CRC32C and 32-bit MurmurHash modes.
+    if let Some((sum, seed)) = h.split_once(':')
+        && sum.len() == 8
+        && seed.len() == 8
+        && is_hex(sum)
+        && is_hex(seed)
+    {
+        return Some(vec![
+            Candidate::new("CRC32", Some(11500), None),
+            Candidate::new("CRC32C", Some(27900), None),
+            Candidate::new("MurmurHash3", Some(27800), None),
+            Candidate::new("MurmurHash", Some(25700), None),
+        ]);
+    }
+
     // MySQL 4.1+ (SHA1 of SHA1), printed with a leading '*'
     if let Some(rest) = h.strip_prefix('*')
         && rest.len() == 40
@@ -652,6 +668,16 @@ mod tests {
     fn crc32() {
         let c = identify("190a7fd1");
         assert_eq!(c[0].name, "CRC32");
+    }
+
+    #[test]
+    fn crc32_hashcat_format() {
+        let c = identify("c762de4a:00000000");
+        assert_eq!((c[0].name.as_str(), c[0].hashcat), ("CRC32", Some(11500)));
+        let modes: Vec<_> = c.iter().map(|c| c.hashcat).collect();
+        assert_eq!(modes, [Some(11500), Some(27900), Some(27800), Some(25700)]);
+        assert!(identify("c762de4a:0000000g").is_empty());
+        assert!(identify("c762de4a:000000").is_empty());
     }
 
     #[test]
