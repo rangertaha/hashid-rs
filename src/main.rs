@@ -132,9 +132,10 @@ fn collect_inputs<'a, R: Read + 'a, W: Write>(
         return Ok((Box::new(one), "argument".to_string()));
     }
     if let Some(path) = &cli.file {
-        let f = File::open(path).with_context(|| format!("cannot open {path}"))?;
-        let lines = Lines::new(f, warn_too_long(path.clone()));
-        return Ok((Box::new(lines), path.clone()));
+        let name = path.display().to_string();
+        let f = File::open(path).with_context(|| format!("cannot open {name}"))?;
+        let lines = Lines::new(f, warn_too_long(name.clone()));
+        return Ok((Box::new(lines), name));
     }
     if stdin_is_tty {
         // Nothing was piped in: read what the user types, like the original.

@@ -454,3 +454,25 @@ fn endless_line_keeps_memory_flat() {
         "{stderr}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn file_path_need_not_be_utf8() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    // A Latin-1 file name, as older systems and archives still produce.
+    let mut name = std::env::temp_dir().into_os_string().into_vec();
+    name.extend_from_slice(format!("/hashid-rs-test-{}-caf", std::process::id()).as_bytes());
+    name.extend_from_slice(b"\xe9.txt");
+    let path = std::path::PathBuf::from(OsString::from_vec(name));
+    std::fs::write(&path, "5f4dcc3b5aa765d61d8327deb882cf99\n").unwrap();
+    let out = cmd().arg("--file").arg(&path).output().unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("  MD5 "));
+}

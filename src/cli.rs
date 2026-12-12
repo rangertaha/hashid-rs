@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::Parser;
 
 /// Long description for `--help` and the man page.
@@ -39,7 +41,7 @@ pub struct Cli {
 
     /// Read hashes from a file, one per line.
     #[arg(short, long, conflicts_with = "hash")]
-    pub file: Option<String>,
+    pub file: Option<PathBuf>,
 
     /// Print results as JSON.
     #[arg(short, long)]
