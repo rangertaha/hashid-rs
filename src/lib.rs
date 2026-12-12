@@ -37,6 +37,25 @@ fn looks_base64url(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'=')
 }
 
+/// bcrypt: `$2$`, `$2a$`, `$2b$`, `$2x$` or `$2y$`, a two-digit cost, `$`, then
+/// 22 salt and 31 hash characters from the bcrypt base64 alphabet.
+fn is_bcrypt(h: &str) -> bool {
+    let rest = ["$2a$", "$2b$", "$2x$", "$2y$", "$2$"]
+        .iter()
+        .find_map(|p| h.strip_prefix(p));
+    let Some(rest) = rest else {
+        return false;
+    };
+    let b = rest.as_bytes();
+    b.len() == 56
+        && b[0].is_ascii_digit()
+        && b[1].is_ascii_digit()
+        && b[2] == b'$'
+        && b[3..]
+            .iter()
+            .all(|&c| c.is_ascii_alphanumeric() || c == b'.' || c == b'/')
+}
+
 /// Return ranked candidate hash types for a single input string.
 pub fn identify(input: &str) -> Vec<Candidate> {
     let h = input.trim();
@@ -60,14 +79,7 @@ pub fn identify(input: &str) -> Vec<Candidate> {
 /// Prefixed or otherwise self-describing formats. Returns None when the input
 /// is not one of them, so the caller falls back to length matching.
 fn structured(h: &str) -> Option<Vec<Candidate>> {
-    // bcrypt
-    if (h.starts_with("$2a$")
-        || h.starts_with("$2b$")
-        || h.starts_with("$2x$")
-        || h.starts_with("$2y$")
-        || h.starts_with("$2$"))
-        && h.len() >= 59
-    {
+    if is_bcrypt(h) {
         return Some(vec![Candidate::new("bcrypt", Some(3200), Some("bcrypt"))]);
     }
 
@@ -392,6 +404,22 @@ mod tests {
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].name, "bcrypt");
         assert_eq!(c[0].hashcat, Some(3200));
+    }
+
+    #[test]
+    fn bcrypt_needs_exact_shape() {
+        let good = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+        assert!(identify(&format!("{good}EXTRA_JUNK")).is_empty());
+        assert!(
+            identify("$2a$xx$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy").is_empty()
+        );
+        assert!(
+            identify("$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lh:y").is_empty()
+        );
+        assert_eq!(
+            identify("$2y$12$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy")[0].name,
+            "bcrypt"
+        );
     }
 
     #[test]

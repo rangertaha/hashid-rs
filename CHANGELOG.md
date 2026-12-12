@@ -6,6 +6,18 @@ All notable changes to this project are kept here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
+### Added
+
+- Identify a hash from a command-line argument, a file, or stdin.
+- Ranked candidate types with hashcat mode and John the Ripper format names.
+- Patterns for the common families: MD4/MD5/NTLM/LM, SHA1, SHA2, SHA3, RIPEMD, Whirlpool, CRC32, MySQL.
+- Prefixed formats: bcrypt, scrypt, argon2, sha512crypt/sha256crypt/md5crypt, Apache apr1, phpass, Django, Cisco, Kerberos, NetNTLMv1/v2, JWT.
+- Base64-looking strings flagged as encoding, not a hash.
+- JSON output with --json.
+- Man page and shell completions generated at build time.
+
 ### Fixed
 
 - No longer panics when stdout is closed early, e.g. when piped into `head`.
@@ -18,18 +30,7 @@ All notable changes to this project are kept here. The format follows
 - Django PBKDF2-SHA1 no longer reports hashcat 12001 (Atlassian) and Django bcrypt-SHA256 no longer reports hashcat 3200; john `django` is only listed for PBKDF2-SHA256, the one scheme that format takes.
 - Cisco IOS type 8 and type 9 now name the john formats `pbkdf2-hmac-sha256` and `scrypt`; `cisco-ios` is not a john format.
 - SHA3-256 no longer names john `raw-keccak-256`, which is Keccak-256; that name moved to Keccak-256, and SHA3-512/Keccak-512 now name `raw-sha3`/`raw-keccak`.
-
-## [0.1.0] - 2026-12-12
-
-### Added
-
-- Identify a hash from a command-line argument, a file, or stdin.
-- Ranked candidate types with hashcat mode and John the Ripper format names.
-- Patterns for the common families: MD4/MD5/NTLM/LM, SHA1, SHA2, SHA3, RIPEMD, Whirlpool, CRC32, MySQL.
-- Prefixed formats: bcrypt, scrypt, argon2, sha512crypt/sha256crypt/md5crypt, Apache apr1, phpass, Django, Cisco, Kerberos, NetNTLMv1/v2, JWT.
-- Base64-looking strings flagged as encoding, not a hash.
-- JSON output with --json.
-- Man page and shell completions generated at build time.
+- bcrypt now requires the exact `$2?$NN$` + 53 character shape; longer or malformed strings with a bcrypt prefix used to match.
 
 [Unreleased]: https://github.com/rangertaha/hashid-rs/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/rangertaha/hashid-rs/releases/tag/v0.1.0
