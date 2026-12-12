@@ -236,3 +236,79 @@ fn stdin_with_utf8_bom() {
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(text.starts_with("  MD5 "), "{text:?}");
 }
+
+#[test]
+fn missing_file_is_an_error() {
+    cmd()
+        .arg("--file")
+        .arg("/nonexistent/hashid-rs/hashes.txt")
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicate::str::contains(
+            "cannot open /nonexistent/hashid-rs/hashes.txt",
+        ));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn write_error_other_than_broken_pipe_fails() {
+    let full = std::fs::File::create("/dev/full").unwrap();
+    let out = std::process::Command::new(assert_cmd::cargo::cargo_bin("hashid-rs"))
+        .arg("5f4dcc3b5aa765d61d8327deb882cf99")
+        .stdout(full)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("No space left"), "{stderr}");
+}
+
+#[test]
+fn unknown_option_is_a_usage_error() {
+    cmd()
+        .arg("--nope")
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--nope"));
+}
+
+#[test]
+fn unknown_completion_shell_is_a_usage_error() {
+    cmd()
+        .args(["--completions", "tcsh"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("tcsh"));
+}
+
+#[test]
+fn version_flag() {
+    cmd()
+        .arg("--version")
+        .assert()
+        .success()
+        .stdout(format!("hashid-rs {}\n", env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
+fn empty_stdin_prints_nothing_or_empty_json() {
+    cmd().write_stdin("\n \r\n").assert().success().stdout("");
+    cmd()
+        .arg("--json")
+        .write_stdin("")
+        .assert()
+        .success()
+        .stdout("[]\n");
+}
+
+#[test]
+fn file_and_stdin_give_the_same_output() {
+    let input = "5f4dcc3b5aa765d61d8327deb882cf99\nxyz\n$6$salt$abc\n";
+    let f = tempfile_named("same", input);
+    let from_file = cmd().arg("--file").arg(f.path()).output().unwrap();
+    f.close();
+    let from_stdin = cmd().write_stdin(input).output().unwrap();
+    assert!(from_file.status.success());
+    assert_eq!(from_file.stdout, from_stdin.stdout);
+}
