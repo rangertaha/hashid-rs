@@ -1,0 +1,172 @@
+// Property tests for the identification table.
+
+use hashid_rs::{Candidate, identify};
+use proptest::prelude::*;
+
+const HEX: &str = "0123456789abcdef";
+const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const BCRYPT: &str = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+fn hex(len: usize) -> impl Strategy<Value = String> {
+    proptest::collection::vec(proptest::sample::select(HEX.as_bytes()), len)
+        .prop_map(|v| String::from_utf8(v).unwrap())
+}
+
+fn from_alphabet(alpha: &'static str, len: usize) -> impl Strategy<Value = String> {
+    proptest::collection::vec(proptest::sample::select(alpha.as_bytes()), len)
+        .prop_map(|v| String::from_utf8(v).unwrap())
+}
+
+fn base64(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(B64[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn mode_of(c: &[Candidate], name: &str) -> Option<(Option<u32>, Option<String>)> {
+    c.iter()
+        .find(|c| c.name == name)
+        .map(|c| (c.hashcat, c.john.clone()))
+}
+
+/// Hex lengths in the table: first candidate and number of candidates.
+const LENGTHS: [(usize, &str, usize); 9] = [
+    (8, "CRC32", 4),
+    (16, "MySQL323 (pre-4.1)", 4),
+    (32, "MD5", 10),
+    (40, "SHA1", 6),
+    (48, "Tiger-192", 3),
+    (56, "SHA-224", 4),
+    (64, "SHA-256", 8),
+    (96, "SHA-384", 3),
+    (128, "SHA-512", 5),
+];
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    #[test]
+    fn surrounding_whitespace_never_changes_the_result(s in "\\PC{0,80}", pre in "[ \t]{0,3}", post in "[ \t\r\n]{0,3}") {
+        prop_assert_eq!(identify(&format!("{pre}{s}{post}")), identify(&s));
+    }
+
+    #[test]
+    fn arbitrary_input_gives_distinct_named_candidates(s in "\\PC{0,200}") {
+        let c = identify(&s);
+        let mut names: Vec<&str> = c.iter().map(|c| c.name.as_str()).collect();
+        prop_assert!(names.iter().all(|n| !n.is_empty()));
+        names.sort_unstable();
+        names.dedup();
+        prop_assert_eq!(names.len(), c.len(), "{:?}", c);
+    }
+
+    #[test]
+    fn hex_case_does_not_matter(h in "[0-9a-f]{1,160}") {
+        prop_assert_eq!(identify(&h.to_uppercase()), identify(&h));
+    }
+
+    #[test]
+    fn listed_hex_lengths_rank_their_top_type(i in 0..LENGTHS.len(), seed in hex(128)) {
+        let (len, top, count) = LENGTHS[i];
+        let c = identify(&seed[..len]);
+        prop_assert_eq!(c.len(), count);
+        prop_assert_eq!(c[0].name.as_str(), top);
+    }
+
+    #[test]
+    fn other_hex_lengths_match_nothing(len in 1usize..200, seed in hex(200)) {
+        prop_assume!(!LENGTHS.iter().any(|l| l.0 == len));
+        prop_assert!(identify(&seed[..len]).is_empty(), "{}", len);
+    }
+
+    #[test]
+    fn lettered_bcrypt_is_bcrypt_and_any_extra_char_is_not(
+        v in proptest::sample::select(vec!["2a", "2b", "2x", "2y"]),
+        cost in 4u32..32,
+        body in from_alphabet(BCRYPT, 53),
+        extra in proptest::sample::select(BCRYPT.as_bytes()),
+    ) {
+        let h = format!("${v}${cost:02}${body}");
+        let c = identify(&h);
+        prop_assert_eq!(c.len(), 1);
+        prop_assert_eq!(
+            (c[0].name.as_str(), c[0].hashcat, c[0].john.as_deref()),
+            ("bcrypt", Some(3200), Some("bcrypt"))
+        );
+        let longer = format!("{h}{}", extra as char);
+        prop_assert!(identify(&longer).iter().all(|c| c.name != "bcrypt"));
+        prop_assert!(identify(&h[..h.len() - 1]).iter().all(|c| c.name != "bcrypt"));
+    }
+
+    #[test]
+    fn base64_with_mixed_case_is_never_unmatched(bytes in proptest::collection::vec(any::<u8>(), 6..90)) {
+        let b = base64(&bytes);
+        let mixed = b.bytes().any(|c| c.is_ascii_uppercase()) && b.bytes().any(|c| c.is_ascii_lowercase());
+        prop_assume!(mixed);
+        prop_assert!(!identify(&b).is_empty(), "{}", b);
+    }
+
+    #[test]
+    fn netntlm_forms(user in "[A-Za-z0-9]{0,12}", dom in "[A-Za-z0-9]{1,12}",
+                     lm in hex(48), nt in hex(48), chal in hex(16), proof in hex(32), blob in hex(60)) {
+        let v1 = identify(&format!("{user}::{dom}:{lm}:{nt}:{chal}"));
+        prop_assert_eq!(mode_of(&v1, "NetNTLMv1"), Some((Some(5500), Some("netntlm".into()))));
+        let v2 = identify(&format!("{user}::{dom}:{chal}:{proof}:{blob}"));
+        prop_assert_eq!(mode_of(&v2, "NetNTLMv2"), Some((Some(5600), Some("netntlmv2".into()))));
+    }
+
+    #[test]
+    fn checksum_seed_form_lists_crc32_mode(sum in hex(8), seed in hex(8)) {
+        let c = identify(&format!("{sum}:{seed}"));
+        prop_assert_eq!(mode_of(&c, "CRC32"), Some((Some(11500), None)));
+        // The bare checksum is not a form hashcat's CRC32 mode loads.
+        prop_assert!(identify(&sum).iter().all(|c| c.hashcat.is_none()));
+    }
+
+    #[test]
+    fn mysql5_forms(h in hex(40)) {
+        let star = identify(&format!("*{h}"));
+        prop_assert_eq!(star.len(), 1);
+        prop_assert_eq!((star[0].hashcat, star[0].john.as_deref()), (None, Some("mysql-sha1")));
+        prop_assert!(identify(&h).iter().any(|c| c.hashcat == Some(300)));
+    }
+
+    #[test]
+    fn blake2_tag_decides_the_hashcat_mode(h in hex(128)) {
+        let tagged = identify(&format!("$BLAKE2${h}"));
+        prop_assert_eq!(mode_of(&tagged, "BLAKE2b-512"), Some((Some(600), Some("raw-blake2".into()))));
+        let bare = identify(&h);
+        prop_assert_eq!(mode_of(&bare, "BLAKE2b-512"), Some((None, Some("raw-blake2".into()))));
+    }
+
+    #[test]
+    fn kerberos_forms(user in "[a-z]{1,10}", realm in "[A-Z]{1,10}\\.COM", ck in hex(32), data in hex(64), salt in "[A-Za-z]{0,12}") {
+        let s = |x: &str| Some(x.to_string());
+        let asrep = identify(&format!("$krb5asrep$23${user}@{realm}:{ck}${data}"));
+        prop_assert_eq!((asrep[0].hashcat, asrep[0].john.clone()), (Some(18200), s("krb5asrep")));
+        let asrep_john = identify(&format!("$krb5asrep$23${ck}${data}"));
+        prop_assert_eq!((asrep_john[0].hashcat, asrep_john[0].john.clone()), (None, s("krb5asrep")));
+        for (e, m) in [("17", 19800), ("18", 19900)] {
+            let hc = identify(&format!("$krb5pa${e}${user}${realm}${data}"));
+            prop_assert_eq!(hc[0].hashcat, Some(m));
+            let jn = identify(&format!("$krb5pa${e}${user}${realm}${salt}${data}"));
+            prop_assert_eq!((jn[0].hashcat, jn[0].john.clone()), (None, s("krb5pa-sha1")));
+        }
+        let tgs = identify(&format!("$krb5tgs$23$*{user}${realm}$spn*${ck}${data}"));
+        prop_assert_eq!((tgs[0].hashcat, tgs[0].john.clone()), (Some(13100), s("krb5tgs")));
+    }
+}
