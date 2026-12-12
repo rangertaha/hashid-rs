@@ -142,6 +142,15 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
     if h.starts_with("$argon2d$") {
         return Some(vec![Candidate::new("Argon2d", Some(34000), Some("argon2"))]);
     }
+    // yescrypt, the default /etc/shadow hash on current Debian, Ubuntu and
+    // Fedora; john cracks it through its system `crypt` format.
+    if h.starts_with("$y$") {
+        return Some(vec![Candidate::new("yescrypt", None, Some("crypt"))]);
+    }
+    // scrypt in the Openwall/libsodium crypt format.
+    if h.starts_with("$7$") {
+        return Some(vec![Candidate::new("scrypt", None, Some("scrypt"))]);
+    }
     if h.starts_with("$scrypt$") || h.starts_with("SCRYPT:") {
         return Some(vec![Candidate::new("scrypt", Some(8900), Some("scrypt"))]);
     }
@@ -672,6 +681,20 @@ mod tests {
             ("BLAKE2b-256", Some(34800))
         );
         assert!(identify("$BLAKE2$abc").is_empty());
+    }
+
+    #[test]
+    fn yescrypt_and_scrypt_crypt_formats() {
+        let c =
+            identify("$y$j9T$F5Jx5fExrKuPp53xLKQ..1$X3DX6M94c7o.9agCG9G317fhZg9SqC.5i5rd.RhAtQ7");
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].name, "yescrypt");
+        assert_eq!((c[0].hashcat, c[0].john.as_deref()), (None, Some("crypt")));
+        let c =
+            identify("$7$C6..../....SodiumChloride$kBGj9fHznVYFQMEn/qDCfrDevf9YDtcDdKvEqHJLV8D");
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].name, "scrypt");
+        assert_eq!((c[0].hashcat, c[0].john.as_deref()), (None, Some("scrypt")));
     }
 
     #[test]
