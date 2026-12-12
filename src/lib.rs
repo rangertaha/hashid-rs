@@ -353,8 +353,9 @@ fn by_length(h: &str) -> Vec<Candidate> {
     }
     let mut v = Vec::new();
     match h.len() {
+        // hashcat's CRC32 mode wants the checksum:seed form handled above.
         8 => {
-            v.push(Candidate::new("CRC32", Some(11500), None));
+            v.push(Candidate::new("CRC32", None, None));
             v.push(Candidate::new("CRC32B", None, None));
             v.push(Candidate::new("Adler32", None, None));
             v.push(Candidate::new("FCS-32", None, None));
@@ -537,6 +538,14 @@ mod tests {
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].name, "bcrypt $2$ (original version)");
         assert_eq!((c[0].hashcat, c[0].john.as_deref()), (None, None));
+    }
+
+    #[test]
+    fn bare_crc32_names_no_hashcat_mode() {
+        // hashcat 11500 only loads the checksum:seed form.
+        let c = identify("29937c08");
+        assert_eq!((c[0].name.as_str(), c[0].hashcat), ("CRC32", None));
+        assert!(c.iter().all(|c| c.hashcat.is_none()), "{c:?}");
     }
 
     #[test]
@@ -843,7 +852,7 @@ mod tests {
             usize,
         );
         let table: [Row; 9] = [
-            (8, "CRC32", Some(11500), None, 4),
+            (8, "CRC32", None, None, 4),
             (16, "MySQL323 (pre-4.1)", Some(200), Some("mysql"), 4),
             (32, "MD5", Some(0), Some("raw-md5"), 10),
             (40, "SHA1", Some(100), Some("raw-sha1"), 6),
