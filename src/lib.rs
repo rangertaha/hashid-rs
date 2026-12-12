@@ -232,6 +232,29 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         }
     }
 
+    // BLAKE2 with the `$BLAKE2$` tag hashcat and john use: 128 hex is
+    // BLAKE2b-512, 64 hex is BLAKE2s-256 or BLAKE2b-256.
+    if let Some(rest) = h.strip_prefix("$BLAKE2$")
+        && is_hex(rest)
+    {
+        match rest.len() {
+            128 => {
+                return Some(vec![Candidate::new(
+                    "BLAKE2b-512",
+                    Some(600),
+                    Some("raw-blake2"),
+                )]);
+            }
+            64 => {
+                return Some(vec![
+                    Candidate::new("BLAKE2s-256", Some(31000), None),
+                    Candidate::new("BLAKE2b-256", Some(34800), None),
+                ]);
+            }
+            _ => {}
+        }
+    }
+
     // MySQL 4.1+ (SHA1 of SHA1), printed with a leading '*'
     if let Some(rest) = h.strip_prefix('*')
         && rest.len() == 40
@@ -627,6 +650,28 @@ mod tests {
         assert_eq!(c[0].john.as_deref(), Some("tiger"));
         assert!(c.iter().any(|c| c.name == "Haval-192"));
         assert!(c.iter().any(|c| c.hashcat == Some(122)));
+    }
+
+    #[test]
+    fn blake2_tagged() {
+        let b = format!("$BLAKE2${}", "296c269e70ac5f0095e6fb47693480f0".repeat(4));
+        let c = identify(&b);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].name, "BLAKE2b-512");
+        assert_eq!(
+            (c[0].hashcat, c[0].john.as_deref()),
+            (Some(600), Some("raw-blake2"))
+        );
+        let s =
+            identify("$BLAKE2$2c719b484789ad5f6fc1739012182169b25484af156adc91d4f64f72400e574a");
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0].name, "BLAKE2s-256");
+        assert_eq!((s[0].hashcat, s[0].john.as_deref()), (Some(31000), None));
+        assert_eq!(
+            (s[1].name.as_str(), s[1].hashcat),
+            ("BLAKE2b-256", Some(34800))
+        );
+        assert!(identify("$BLAKE2$abc").is_empty());
     }
 
     #[test]
