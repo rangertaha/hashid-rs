@@ -1,3 +1,5 @@
+mod cli;
+
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, IsTerminal, Read};
 
@@ -5,23 +7,8 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use serde::Serialize;
 
+use cli::Cli;
 use hashid_rs::{Candidate, identify};
-
-/// Identify the likely type of a hash.
-#[derive(Parser)]
-#[command(name = "hashid-rs", version, about)]
-struct Cli {
-    /// Hash to identify. Omit to read from --file or stdin.
-    hash: Option<String>,
-
-    /// Read hashes from a file, one per line.
-    #[arg(short, long)]
-    file: Option<String>,
-
-    /// Print results as JSON.
-    #[arg(short, long)]
-    json: bool,
-}
 
 #[derive(Serialize)]
 struct Report {
