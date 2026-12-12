@@ -69,7 +69,12 @@ pub fn identify(input: &str) -> Vec<Candidate> {
 
     let mut out = by_length(h);
 
-    if out.is_empty() && (looks_base64(h) || looks_base64url(h)) && h.len().is_multiple_of(4) {
+    // Hex of a length no hash uses is still hex, not base64.
+    if out.is_empty()
+        && !is_hex(h)
+        && (looks_base64(h) || looks_base64url(h))
+        && h.len().is_multiple_of(4)
+    {
         out.push(Candidate::new("Base64 encoding, not a hash", None, None));
     }
 
@@ -591,6 +596,14 @@ mod tests {
     fn base64_flagged() {
         let c = identify("SGVsbG8gV29ybGQh");
         assert_eq!(c[0].name, "Base64 encoding, not a hash");
+    }
+
+    #[test]
+    fn hex_of_unlisted_length_is_not_base64() {
+        for len in [12, 20, 24, 44, 80] {
+            let h = "0123456789abcdef".repeat(6)[..len].to_string();
+            assert!(identify(&h).is_empty(), "{len}: {:?}", identify(&h));
+        }
     }
 
     #[test]

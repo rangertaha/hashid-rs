@@ -31,6 +31,7 @@ All notable changes to this project are kept here. The format follows
 - Cisco IOS type 8 and type 9 now name the john formats `pbkdf2-hmac-sha256` and `scrypt`; `cisco-ios` is not a john format.
 - SHA3-256 no longer names john `raw-keccak-256`, which is Keccak-256; that name moved to Keccak-256, and SHA3-512/Keccak-512 now name `raw-sha3`/`raw-keccak`.
 - bcrypt now requires the exact `$2?$NN$` + 53 character shape; longer or malformed strings with a bcrypt prefix used to match.
+- Hex strings of a length no listed hash uses are no longer reported as Base64 encoding.
 - `cargo install` no longer writes the man page and completions into the crate source directory; they are generated from the built binary at packaging time instead of by a build script.
 
 [Unreleased]: https://github.com/rangertaha/hashid-rs/compare/v0.1.0...HEAD
