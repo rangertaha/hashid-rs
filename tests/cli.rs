@@ -341,3 +341,49 @@ fn completions_write_error_fails_without_panic() {
         assert_eq!(out.status.code(), Some(1), "{shell}: {stderr}");
     }
 }
+
+#[test]
+fn output_streams_before_input_ends() {
+    // Reports are written as lines arrive instead of after the whole input
+    // has been read and kept in memory.
+    use std::io::Read;
+    use std::process::{Command as StdCommand, Stdio};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let mut child = StdCommand::new(assert_cmd::cargo::cargo_bin("hashid-rs"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let writer = std::thread::spawn(move || {
+        let lines = "5f4dcc3b5aa765d61d8327deb882cf99\n".repeat(2000);
+        stdin.write_all(lines.as_bytes()).unwrap();
+        stdin.flush().unwrap();
+        // Keep stdin open until the reader is finished.
+        let _ = done_rx.recv_timeout(Duration::from_secs(20));
+        drop(stdin);
+    });
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut first = [0u8; 4096];
+        let r = stdout.read_exact(&mut first).map(|_| first.to_vec());
+        let _ = tx.send(r);
+        let mut rest = Vec::new();
+        let _ = stdout.read_to_end(&mut rest);
+    });
+    let got = rx.recv_timeout(Duration::from_secs(10));
+    done_tx.send(()).unwrap();
+    writer.join().unwrap();
+    child.wait().unwrap();
+    let first = got.expect("no output while stdin was still open").unwrap();
+    assert!(
+        String::from_utf8_lossy(&first).starts_with("[1] 5f4dcc3b5aa765d61d8327deb882cf99\n  MD5 "),
+        "{}",
+        String::from_utf8_lossy(&first)
+    );
+}

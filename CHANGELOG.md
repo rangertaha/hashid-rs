@@ -23,6 +23,7 @@ All notable changes to this project are kept here. The format follows
 - No longer panics when stdout is closed early, e.g. when piped into `head`.
 - `--file` no longer stops silently at the first line that is not valid UTF-8, and stdin no longer rejects the whole input for one such line.
 - `--file` on a path that cannot be read (such as a directory) is now an error instead of empty output.
+- `--file` and stdin input is identified and written line by line; every report used to be held in memory until the end, about 1.5 GB for a million hashes.
 - Passing a hash argument together with `--file` is now a usage error; the file used to be ignored without a warning.
 - MySQL 4.1+ hashes with a leading `*` are recognized in lowercase hex too.
 - NetNTLMv1/v2 now require the response and challenge fields to be hex of the right length; any six colon-separated fields, such as an IPv6 address, used to match NetNTLMv2.
