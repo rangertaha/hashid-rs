@@ -264,6 +264,19 @@ fn write_error_other_than_broken_pipe_fails() {
     assert!(stderr.contains("No space left"), "{stderr}");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn man_page_write_error_fails() {
+    // Packaging redirects --man into a file; a failed write must not pass.
+    let full = std::fs::File::create("/dev/full").unwrap();
+    let out = std::process::Command::new(assert_cmd::cargo::cargo_bin("hashid-rs"))
+        .arg("--man")
+        .stdout(full)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+}
+
 #[test]
 fn unknown_option_is_a_usage_error() {
     cmd()
