@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to this project are kept here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-12
+
+### Added
+
+- Identify a hash from a command-line argument, a file, or stdin.
+- Ranked candidate types with hashcat mode and John the Ripper format names.
+- Patterns for the common families: MD4/MD5/NTLM/LM, SHA1, SHA2, SHA3, RIPEMD, Whirlpool, CRC32, MySQL.
+- Prefixed formats: bcrypt, scrypt, argon2, sha512crypt/sha256crypt/md5crypt, Apache apr1, phpass, Django, Cisco, Kerberos, NetNTLMv1/v2, JWT.
+- Base64-looking strings flagged as encoding, not a hash.
+- JSON output with --json.
+- Man page and shell completions generated at build time.
+
+[Unreleased]: https://github.com/rangertaha/hashid-rs/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/rangertaha/hashid-rs/releases/tag/v0.1.0

@@ -1,0 +1,52 @@
+# Contributing
+
+Thanks for taking a look. Bug reports and small focused pull requests are welcome.
+
+## Build and test
+
+```bash
+make build        # cargo build --release
+make test         # unit and integration tests
+make e2e          # end-to-end tests against the built binary
+make compare      # black-box diff against the original hashid (if installed)
+```
+
+You can also run the tools directly:
+
+```bash
+cargo test
+cargo run -- 5f4dcc3b5aa765d61d8327deb882cf99
+```
+
+## Code style
+
+Run these before opening a pull request:
+
+```bash
+cargo fmt
+cargo clippy --all-targets -- -D warnings
+```
+
+Keep pull requests small and focused on one change. Update CHANGELOG.md when the
+change is user-facing.
+
+## Clean-room rule
+
+This is a clean-room reimplementation. Do not copy or translate code or data
+from the original GPL tool (hashID/hash-identifier). Work from public format
+specs and compare behavior only, as a black box. The comparison script runs both
+binaries on the same input and diffs the output; it never reads the original's
+source.
+
+## Releases
+
+1. Bump `version` in `Cargo.toml` and add a section to `CHANGELOG.md`.
+2. Commit.
+3. Tag `vX.Y.Z` (matching the Cargo.toml version) and push the tag.
+
+Pushing the tag runs the release workflow, which builds the `.deb`, `.rpm` and a
+static tarball and attaches them to a GitHub Release.
+
+## Code of conduct
+
+This project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
