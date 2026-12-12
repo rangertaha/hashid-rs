@@ -37,6 +37,23 @@ fn looks_base64url(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'=')
 }
 
+/// Padded base64 (standard or URL-safe alphabet): a multiple of 4 long, `=`
+/// only as up to two trailing pad characters, and both upper and lower case
+/// letters, which encoded data nearly always has and plain words rarely do.
+fn is_base64_text(h: &str) -> bool {
+    if !h.len().is_multiple_of(4) {
+        return false;
+    }
+    let body = h
+        .strip_suffix("==")
+        .or_else(|| h.strip_suffix('='))
+        .unwrap_or(h);
+    !body.contains('=')
+        && (looks_base64(body) || looks_base64url(body))
+        && body.bytes().any(|b| b.is_ascii_uppercase())
+        && body.bytes().any(|b| b.is_ascii_lowercase())
+}
+
 /// bcrypt: `$2$`, `$2a$`, `$2b$`, `$2x$` or `$2y$`, a two-digit cost, `$`, then
 /// 22 salt and 31 hash characters from the bcrypt base64 alphabet.
 fn is_bcrypt(h: &str) -> bool {
@@ -70,11 +87,7 @@ pub fn identify(input: &str) -> Vec<Candidate> {
     let mut out = by_length(h);
 
     // Hex of a length no hash uses is still hex, not base64.
-    if out.is_empty()
-        && !is_hex(h)
-        && (looks_base64(h) || looks_base64url(h))
-        && h.len().is_multiple_of(4)
-    {
+    if out.is_empty() && !is_hex(h) && is_base64_text(h) {
         out.push(Candidate::new("Base64 encoding, not a hash", None, None));
     }
 
@@ -621,6 +634,18 @@ mod tests {
         for len in [12, 20, 24, 44, 80] {
             let h = "0123456789abcdef".repeat(6)[..len].to_string();
             assert!(identify(&h).is_empty(), "{len}: {:?}", identify(&h));
+        }
+    }
+
+    #[test]
+    fn base64_needs_mixed_case_and_trailing_padding() {
+        for s in [
+            "password", "hello123", "PASSWORD", "abcd", "ab=c", "aGVs=G8=",
+        ] {
+            assert!(identify(s).is_empty(), "{s}: {:?}", identify(s));
+        }
+        for s in ["aGVsbG8=", "SGVsbG8gV29ybGQ_", "SGVsbG8gV29ybA=="] {
+            assert_eq!(identify(s)[0].name, "Base64 encoding, not a hash", "{s}");
         }
     }
 
