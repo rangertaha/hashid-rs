@@ -8,7 +8,7 @@ pub struct Cli {
     pub hash: Option<String>,
 
     /// Read hashes from a file, one per line.
-    #[arg(short, long)]
+    #[arg(short, long, conflicts_with = "hash")]
     pub file: Option<String>,
 
     /// Print results as JSON.

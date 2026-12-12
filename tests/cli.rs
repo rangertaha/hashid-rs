@@ -156,3 +156,14 @@ fn unreadable_file_is_an_error() {
         .failure()
         .stderr(predicate::str::contains("cannot read"));
 }
+
+#[test]
+fn hash_argument_and_file_conflict() {
+    cmd()
+        .arg("5f4dcc3b5aa765d61d8327deb882cf99")
+        .arg("--file")
+        .arg("/nonexistent/hashes.txt")
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("cannot be used with"));
+}
