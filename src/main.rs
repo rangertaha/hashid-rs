@@ -52,8 +52,7 @@ fn main() -> Result<()> {
     let tty = stdin.is_terminal();
     let (inputs, source) = collect_inputs(&cli, stdin.lock(), tty, &mut io::stderr())?;
     let mut out = BufWriter::new(io::stdout().lock());
-    // Hashes typed at a terminal get their report before the next is typed.
-    let interactive = tty && cli.hash.is_none() && cli.file.is_none();
+    let interactive = typed_at_terminal(&cli, tty);
     let written =
         write_reports(&mut out, inputs, cli.json, interactive).and_then(|()| Ok(out.flush()?));
     match written {
@@ -149,6 +148,12 @@ impl<W: Write> Write for SharedWriter<'_, '_, W> {
     fn flush(&mut self) -> io::Result<()> {
         self.0.borrow_mut().flush()
     }
+}
+
+/// Whether hashes are typed at a terminal, so each report should be shown
+/// before the next line is typed.
+fn typed_at_terminal(cli: &Cli, stdin_is_tty: bool) -> bool {
+    stdin_is_tty && cli.hash.is_none() && cli.file.is_none()
 }
 
 /// Inputs from the hash argument, `--file`, or else `stdin`, with a name for
@@ -572,5 +577,47 @@ mod tests {
         assert!(write_reports(&mut out, one.into_iter(), false, true).is_ok());
         let out = String::from_utf8(out).unwrap();
         assert!(out.starts_with(&format!("[1] {MD5}\n")), "{out}");
+    }
+
+    #[test]
+    fn only_terminal_stdin_counts_as_typed() {
+        let mut file = cli(None);
+        file.file = Some("hashes.txt".into());
+        assert!(typed_at_terminal(&cli(None), true));
+        assert!(!typed_at_terminal(&cli(None), false));
+        assert!(!typed_at_terminal(&cli(Some(MD5)), true));
+        assert!(!typed_at_terminal(&file, true));
+    }
+
+    /// Fails with `Interrupted` before each chunk, like a read cut short by
+    /// a signal.
+    struct Interrupting<'a> {
+        data: &'a [u8],
+        interrupt: bool,
+    }
+
+    impl Read for Interrupting<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.interrupt = !self.interrupt;
+            if self.interrupt {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let n = self.data.len().min(buf.len()).min(5);
+            buf[..n].copy_from_slice(&self.data[..n]);
+            self.data = &self.data[n..];
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn lines_retry_interrupted_reads() {
+        let r = Interrupting {
+            data: b"abc\n5f4dcc3b5aa765d61d8327deb882cf99\n",
+            interrupt: false,
+        };
+        let got: Vec<String> = Lines::new(r, Box::new(|_| {}))
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(got, ["abc", MD5]);
     }
 }
