@@ -648,25 +648,28 @@ mod tests {
     #[test]
     fn a_write_error_at_any_point_is_reported_as_a_write_error() {
         let inputs = || vec![Ok(MD5.to_string()), Ok("xyz".to_string())].into_iter();
-        for json in [false, true] {
+        for (json, interactive) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut all = Vec::new();
-            write_reports(&mut all, inputs(), json, false).ok().unwrap();
+            write_reports(&mut all, inputs(), json, interactive)
+                .ok()
+                .unwrap();
             // Every cut-off point short of the whole output must fail.
             for room in 0..all.len() {
                 let mut out = Fails {
                     room,
                     flush_fails: false,
                 };
-                match write_reports(&mut out, inputs(), json, false) {
-                    Err(Failure::Write(e)) => assert_eq!(e.to_string(), "disk full"),
-                    _ => panic!("json={json} room={room}: expected a write error"),
-                }
+                let r = write_reports(&mut out, inputs(), json, interactive);
+                assert!(
+                    matches!(&r, Err(Failure::Write(e)) if e.to_string() == "disk full"),
+                    "json={json} interactive={interactive} room={room}"
+                );
             }
             let mut out = Fails {
                 room: all.len(),
                 flush_fails: false,
             };
-            assert!(write_reports(&mut out, inputs(), json, false).is_ok());
+            assert!(write_reports(&mut out, inputs(), json, interactive).is_ok());
         }
     }
 
@@ -678,10 +681,11 @@ mod tests {
                 flush_fails: true,
             };
             let one = vec![Ok(MD5.to_string())].into_iter();
-            match write_reports(&mut out, one, json, true) {
-                Err(Failure::Write(e)) => assert_eq!(e.to_string(), "flush failed"),
-                _ => panic!("json={json}: expected a flush error"),
-            }
+            let r = write_reports(&mut out, one, json, true);
+            assert!(
+                matches!(&r, Err(Failure::Write(e)) if e.to_string() == "flush failed"),
+                "json={json}"
+            );
             // Without a terminal nothing is flushed until the end.
             let one = vec![Ok(MD5.to_string())].into_iter();
             assert!(write_reports(&mut out, one, json, false).is_ok());
