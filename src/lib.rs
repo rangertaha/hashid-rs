@@ -1,0 +1,473 @@
+//! Hash type identification from public format specifications.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Candidate {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hashcat: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub john: Option<String>,
+}
+
+impl Candidate {
+    fn new(name: &str, hashcat: Option<u32>, john: Option<&str>) -> Self {
+        Candidate {
+            name: name.to_string(),
+            hashcat,
+            john: john.map(|s| s.to_string()),
+        }
+    }
+}
+
+fn is_hex(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_upper_hex(s: &str) -> bool {
+    is_hex(s) && !s.bytes().any(|b| b.is_ascii_lowercase())
+}
+
+fn looks_base64(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
+}
+
+fn looks_base64url(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'=')
+}
+
+/// Return ranked candidate hash types for a single input string.
+pub fn identify(input: &str) -> Vec<Candidate> {
+    let h = input.trim();
+    if h.is_empty() {
+        return Vec::new();
+    }
+
+    if let Some(c) = structured(h) {
+        return c;
+    }
+
+    let mut out = by_length(h);
+
+    if out.is_empty() && (looks_base64(h) || looks_base64url(h)) && h.len().is_multiple_of(4) {
+        out.push(Candidate::new("Base64 encoding, not a hash", None, None));
+    }
+
+    out
+}
+
+/// Prefixed or otherwise self-describing formats. Returns None when the input
+/// is not one of them, so the caller falls back to length matching.
+fn structured(h: &str) -> Option<Vec<Candidate>> {
+    // bcrypt
+    if (h.starts_with("$2a$")
+        || h.starts_with("$2b$")
+        || h.starts_with("$2x$")
+        || h.starts_with("$2y$")
+        || h.starts_with("$2$"))
+        && h.len() >= 59
+    {
+        return Some(vec![Candidate::new("bcrypt", Some(3200), Some("bcrypt"))]);
+    }
+
+    if h.starts_with("$6$") {
+        return Some(vec![Candidate::new(
+            "sha512crypt $6$, SHA512 (Unix)",
+            Some(1800),
+            Some("sha512crypt"),
+        )]);
+    }
+    if h.starts_with("$5$") {
+        return Some(vec![Candidate::new(
+            "sha256crypt $5$, SHA256 (Unix)",
+            Some(7400),
+            Some("sha256crypt"),
+        )]);
+    }
+    if h.starts_with("$1$") {
+        return Some(vec![Candidate::new(
+            "md5crypt $1$, MD5 (Unix)",
+            Some(500),
+            Some("md5crypt"),
+        )]);
+    }
+    if h.starts_with("$apr1$") {
+        return Some(vec![Candidate::new(
+            "Apache apr1 MD5",
+            Some(1600),
+            Some("md5crypt"),
+        )]);
+    }
+    if h.starts_with("$argon2id$") {
+        return Some(vec![Candidate::new(
+            "Argon2id",
+            Some(34000),
+            Some("argon2"),
+        )]);
+    }
+    if h.starts_with("$argon2i$") {
+        return Some(vec![Candidate::new("Argon2i", Some(34000), Some("argon2"))]);
+    }
+    if h.starts_with("$argon2d$") {
+        return Some(vec![Candidate::new("Argon2d", Some(34000), Some("argon2"))]);
+    }
+    if h.starts_with("$scrypt$") || h.starts_with("SCRYPT:") {
+        return Some(vec![Candidate::new("scrypt", Some(8900), Some("scrypt"))]);
+    }
+    // phpass: WordPress ($P$) and phpBB3 ($H$)
+    if (h.starts_with("$P$") || h.starts_with("$H$")) && h.len() == 34 {
+        return Some(vec![Candidate::new(
+            "phpass, WordPress or phpBB3 MD5",
+            Some(400),
+            Some("phpass"),
+        )]);
+    }
+
+    // Django
+    if h.starts_with("pbkdf2_sha256$") {
+        return Some(vec![Candidate::new(
+            "Django PBKDF2-HMAC-SHA256",
+            Some(10000),
+            Some("django"),
+        )]);
+    }
+    if h.starts_with("pbkdf2_sha1$") {
+        return Some(vec![Candidate::new(
+            "Django PBKDF2-HMAC-SHA1",
+            Some(12001),
+            Some("django"),
+        )]);
+    }
+    if h.starts_with("bcrypt_sha256$") {
+        return Some(vec![Candidate::new(
+            "Django bcrypt-SHA256",
+            Some(3200),
+            Some("django"),
+        )]);
+    }
+    if h.starts_with("sha1$") && h.matches('$').count() == 2 {
+        return Some(vec![Candidate::new(
+            "Django salted SHA1",
+            Some(124),
+            Some("django"),
+        )]);
+    }
+    if h.starts_with("md5$") && h.matches('$').count() == 2 {
+        return Some(vec![Candidate::new(
+            "Django salted MD5",
+            None,
+            Some("django"),
+        )]);
+    }
+
+    // Cisco
+    if h.starts_with("$8$") {
+        return Some(vec![Candidate::new(
+            "Cisco IOS type 8 PBKDF2-SHA256",
+            Some(9200),
+            Some("cisco-ios"),
+        )]);
+    }
+    if h.starts_with("$9$") {
+        return Some(vec![Candidate::new(
+            "Cisco IOS type 9 scrypt",
+            Some(9300),
+            Some("cisco-ios"),
+        )]);
+    }
+
+    // Kerberos
+    if h.starts_with("$krb5tgs$") {
+        return Some(vec![Candidate::new(
+            "Kerberos 5 TGS-REP",
+            Some(13100),
+            Some("krb5tgs"),
+        )]);
+    }
+    if h.starts_with("$krb5asrep$") {
+        return Some(vec![Candidate::new(
+            "Kerberos 5 AS-REP",
+            Some(18200),
+            Some("krb5asrep"),
+        )]);
+    }
+    if h.starts_with("$krb5pa$") {
+        return Some(vec![Candidate::new(
+            "Kerberos 5 AS-REQ Pre-Auth",
+            Some(7500),
+            Some("krb5pa-md5"),
+        )]);
+    }
+
+    // JWT: three base64url segments separated by dots, header starts "eyJ"
+    if h.starts_with("eyJ") {
+        let parts: Vec<&str> = h.split('.').collect();
+        if parts.len() == 3 && parts.iter().all(|p| looks_base64url(p) && !p.is_empty()) {
+            return Some(vec![Candidate::new(
+                "JWT (JSON Web Token)",
+                Some(16500),
+                None,
+            )]);
+        }
+    }
+
+    // MySQL 4.1+ (SHA1 of SHA1), printed with a leading '*'
+    if let Some(rest) = h.strip_prefix('*')
+        && rest.len() == 40
+        && is_upper_hex(rest)
+    {
+        return Some(vec![Candidate::new(
+            "MySQL 4.1+ (mysql5, double SHA1)",
+            Some(300),
+            Some("mysql-sha1"),
+        )]);
+    }
+
+    // NetNTLM: user::domain:...:...:...  v1 ends in a 16-hex challenge,
+    // v2 ends in a longer blob.
+    if h.contains("::") {
+        let fields: Vec<&str> = h.split(':').collect();
+        if fields.len() == 6 && fields[1].is_empty() {
+            if fields[5].len() == 16 {
+                return Some(vec![Candidate::new(
+                    "NetNTLMv1",
+                    Some(5500),
+                    Some("netntlm"),
+                )]);
+            }
+            return Some(vec![Candidate::new(
+                "NetNTLMv2",
+                Some(5600),
+                Some("netntlmv2"),
+            )]);
+        }
+    }
+
+    None
+}
+
+/// Plain hex (and a few fixed-length) hashes resolved by length. Ambiguous
+/// lengths return every candidate, most common first.
+fn by_length(h: &str) -> Vec<Candidate> {
+    if !is_hex(h) {
+        return Vec::new();
+    }
+    let mut v = Vec::new();
+    match h.len() {
+        8 => {
+            v.push(Candidate::new("CRC32", Some(11500), None));
+            v.push(Candidate::new("CRC32B", None, None));
+            v.push(Candidate::new("Adler32", None, None));
+            v.push(Candidate::new("FCS-32", None, None));
+        }
+        16 => {
+            v.push(Candidate::new(
+                "MySQL323 (pre-4.1)",
+                Some(200),
+                Some("mysql"),
+            ));
+            v.push(Candidate::new("CRC64", None, None));
+            v.push(Candidate::new("DES (Oracle)", None, None));
+            v.push(Candidate::new("LM half", Some(3000), Some("lm")));
+        }
+        32 => {
+            v.push(Candidate::new("MD5", Some(0), Some("raw-md5")));
+            v.push(Candidate::new("NTLM", Some(1000), Some("nt")));
+            v.push(Candidate::new("MD4", Some(900), Some("raw-md4")));
+            v.push(Candidate::new("LM", Some(3000), Some("lm")));
+            v.push(Candidate::new("MD2", None, Some("md2")));
+            v.push(Candidate::new("RIPEMD-128", None, Some("ripemd-128")));
+            v.push(Candidate::new("Haval-128", None, None));
+            v.push(Candidate::new("Tiger-128", None, None));
+            v.push(Candidate::new("Snefru-128", None, None));
+            v.push(Candidate::new("double MD5", Some(2600), None));
+        }
+        40 => {
+            v.push(Candidate::new("SHA1", Some(100), Some("raw-sha1")));
+            v.push(Candidate::new("RIPEMD-160", Some(6000), Some("ripemd-160")));
+            v.push(Candidate::new("Tiger-160", None, None));
+            v.push(Candidate::new("Haval-160", None, None));
+            v.push(Candidate::new(
+                "MySQL 4.1+ (double SHA1)",
+                Some(300),
+                Some("mysql-sha1"),
+            ));
+            v.push(Candidate::new("double SHA1", Some(4500), None));
+        }
+        56 => {
+            v.push(Candidate::new("SHA-224", Some(1300), Some("raw-sha224")));
+            v.push(Candidate::new("SHA3-224", Some(17300), None));
+            v.push(Candidate::new("Keccak-224", Some(17700), None));
+            v.push(Candidate::new("Haval-224", None, None));
+        }
+        64 => {
+            v.push(Candidate::new("SHA-256", Some(1400), Some("raw-sha256")));
+            v.push(Candidate::new(
+                "SHA3-256",
+                Some(17400),
+                Some("raw-keccak-256"),
+            ));
+            v.push(Candidate::new("Keccak-256", Some(17800), None));
+            v.push(Candidate::new("RIPEMD-256", None, None));
+            v.push(Candidate::new("SHA-512/256", None, None));
+            v.push(Candidate::new("BLAKE2s-256", None, None));
+            v.push(Candidate::new("GOST R 34.11-94", Some(6900), Some("gost")));
+            v.push(Candidate::new("Snefru-256", None, None));
+        }
+        96 => {
+            v.push(Candidate::new("SHA-384", Some(10800), Some("raw-sha384")));
+            v.push(Candidate::new("SHA3-384", Some(17500), None));
+            v.push(Candidate::new("Keccak-384", Some(17900), None));
+        }
+        128 => {
+            v.push(Candidate::new("SHA-512", Some(1700), Some("raw-sha512")));
+            v.push(Candidate::new("SHA3-512", Some(17600), None));
+            v.push(Candidate::new("Keccak-512", Some(18000), None));
+            v.push(Candidate::new("Whirlpool", Some(6100), Some("whirlpool")));
+            v.push(Candidate::new("BLAKE2b-512", Some(600), Some("raw-blake2")));
+        }
+        _ => {}
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(input: &str) -> Vec<String> {
+        identify(input).into_iter().map(|c| c.name).collect()
+    }
+
+    #[test]
+    fn md5_and_friends() {
+        let n = names("5f4dcc3b5aa765d61d8327deb882cf99");
+        assert_eq!(n[0], "MD5");
+        assert!(n.contains(&"NTLM".to_string()));
+        assert!(n.contains(&"MD4".to_string()));
+    }
+
+    #[test]
+    fn sha1_first() {
+        let n = names("da39a3ee5e6b4b0d3255bfef95601890afd80709");
+        assert_eq!(n[0], "SHA1");
+    }
+
+    #[test]
+    fn sha256_first() {
+        let n = names(&"a".repeat(64));
+        assert_eq!(n[0], "SHA-256");
+    }
+
+    #[test]
+    fn sha512_and_whirlpool() {
+        let n = names(&"a".repeat(128));
+        assert_eq!(n[0], "SHA-512");
+        assert!(n.contains(&"Whirlpool".to_string()));
+    }
+
+    #[test]
+    fn bcrypt_is_unambiguous() {
+        let c = identify("$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy");
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].name, "bcrypt");
+        assert_eq!(c[0].hashcat, Some(3200));
+    }
+
+    #[test]
+    fn sha512crypt() {
+        let c = identify("$6$saltstring$abcdefg");
+        assert_eq!(c[0].hashcat, Some(1800));
+    }
+
+    #[test]
+    fn md5crypt() {
+        let c = identify("$1$saltsalt$abcdefghijklmnop");
+        assert_eq!(c[0].hashcat, Some(500));
+    }
+
+    #[test]
+    fn apr1() {
+        let c = identify("$apr1$salt$hashhashhashhashhash");
+        assert_eq!(c[0].name, "Apache apr1 MD5");
+    }
+
+    #[test]
+    fn argon2id() {
+        let c = identify("$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$aaaa");
+        assert_eq!(c[0].name, "Argon2id");
+    }
+
+    #[test]
+    fn phpass_wordpress() {
+        let c = identify("$P$984478476IagS59wHZvyQMArzfx58u.");
+        assert_eq!(c[0].hashcat, Some(400));
+    }
+
+    #[test]
+    fn django_pbkdf2() {
+        let c = identify("pbkdf2_sha256$260000$salt$hashvalue");
+        assert_eq!(c[0].hashcat, Some(10000));
+    }
+
+    #[test]
+    fn cisco_type8() {
+        let c = identify("$8$saltsalt$hashhashhash");
+        assert_eq!(c[0].name, "Cisco IOS type 8 PBKDF2-SHA256");
+    }
+
+    #[test]
+    fn krb5tgs() {
+        let c = identify("$krb5tgs$23$*user$realm$test*$abcdef$0123456789");
+        assert_eq!(c[0].hashcat, Some(13100));
+    }
+
+    #[test]
+    fn jwt() {
+        let c = identify("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.abcDEF123_-");
+        assert_eq!(c[0].name, "JWT (JSON Web Token)");
+    }
+
+    #[test]
+    fn mysql5_star() {
+        let c = identify("*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19");
+        assert_eq!(c[0].hashcat, Some(300));
+    }
+
+    #[test]
+    fn mysql323() {
+        let c = identify("7196759210defdc0");
+        assert_eq!(c[0].name, "MySQL323 (pre-4.1)");
+    }
+
+    #[test]
+    fn crc32() {
+        let c = identify("190a7fd1");
+        assert_eq!(c[0].name, "CRC32");
+    }
+
+    #[test]
+    fn netntlmv2() {
+        let c = identify(
+            "admin::WORKGROUP:1122334455667788:1234567890abcdef1234567890abcdef:0101000000000000abcdef",
+        );
+        assert_eq!(c[0].name, "NetNTLMv2");
+    }
+
+    #[test]
+    fn base64_flagged() {
+        let c = identify("SGVsbG8gV29ybGQh");
+        assert_eq!(c[0].name, "Base64 encoding, not a hash");
+    }
+
+    #[test]
+    fn empty_is_empty() {
+        assert!(identify("").is_empty());
+        assert!(identify("   ").is_empty());
+    }
+}
