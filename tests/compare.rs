@@ -66,3 +66,42 @@ fn original_recognizes_our_top_type() {
         );
     }
 }
+
+mod generated {
+    use super::{orig_available, orig_text, ours_top};
+    use proptest::prelude::*;
+
+    // hex length, our top type, the name the original prints for it
+    const LENGTHS: [(usize, &str, &str); 9] = [
+        (8, "CRC32", "CRC-32"),
+        (16, "MySQL323 (pre-4.1)", "MySQL323"),
+        (32, "MD5", "MD5"),
+        (40, "SHA1", "SHA-1"),
+        (48, "Tiger-192", "Tiger-192"),
+        (56, "SHA-224", "SHA-224"),
+        (64, "SHA-256", "SHA-256"),
+        (96, "SHA-384", "SHA-384"),
+        (128, "SHA-512", "SHA-512"),
+    ];
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(24))]
+
+        #[test]
+        #[ignore]
+        fn original_lists_our_top_type_for_random_hex(i in 0..LENGTHS.len(), seed in "[0-9a-f]{128}", upper in any::<bool>()) {
+            if !orig_available() {
+                return Ok(());
+            }
+            let (len, ours, theirs) = LENGTHS[i];
+            let h = if upper { seed[..len].to_uppercase() } else { seed[..len].to_string() };
+            let top = ours_top(&h);
+            prop_assert_eq!(top.trim().split("  ").next().unwrap_or(""), ours);
+            let orig = orig_text(&h);
+            prop_assert!(
+                orig.lines().any(|l| l.trim_end() == format!("[+] {theirs}")),
+                "original did not list {} for {}:\n{}", theirs, h, orig
+            );
+        }
+    }
+}
