@@ -150,14 +150,14 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         return Some(vec![Candidate::new(
             "Cisco IOS type 8 PBKDF2-SHA256",
             Some(9200),
-            Some("cisco-ios"),
+            Some("pbkdf2-hmac-sha256"),
         )]);
     }
     if h.starts_with("$9$") {
         return Some(vec![Candidate::new(
             "Cisco IOS type 9 scrypt",
             Some(9300),
-            Some("cisco-ios"),
+            Some("scrypt"),
         )]);
     }
 
@@ -429,6 +429,14 @@ mod tests {
     fn cisco_type8() {
         let c = identify("$8$saltsalt$hashhashhash");
         assert_eq!(c[0].name, "Cisco IOS type 8 PBKDF2-SHA256");
+    }
+
+    #[test]
+    fn cisco_john_formats() {
+        let c = identify("$8$dsYGNam3K1SIJO$7nv/35M/qr6t.dVc7UY9zrJDWRVqncHub1PE9UlMQFs");
+        assert_eq!(c[0].john.as_deref(), Some("pbkdf2-hmac-sha256"));
+        let c = identify("$9$cvWdfQlRRDKq/U$VFTPha5VHTCbSgSUAo.nPoh50ZiXOw1zmljEjXkaq1g");
+        assert_eq!(c[0].john.as_deref(), Some("scrypt"));
     }
 
     #[test]
