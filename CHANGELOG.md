@@ -32,6 +32,18 @@ All notable changes to this project are kept here. The format follows
 - SHA3-256 no longer names john `raw-keccak-256`, which is Keccak-256; that name moved to Keccak-256, and SHA3-512/Keccak-512 now name `raw-sha3`/`raw-keccak`.
 - bcrypt now requires the exact `$2?$NN$` + 53 character shape; longer or malformed strings with a bcrypt prefix used to match.
 - Hex strings of a length no listed hash uses are no longer reported as Base64 encoding.
+- 48-character hex hashes now match Tiger-192 (john `tiger`), Haval-192 and macOS v10.4-v10.6 salted SHA1 (hashcat 122, john `xsha`).
+- Plain words such as `password` and strings with `=` before the end are no longer flagged as Base64 encoding; the check now wants trailing-only padding and mixed-case letters.
+- A UTF-8 byte order mark at the start of `--file` or stdin input no longer makes the first hash fail to match.
+- A hash argument is trimmed of surrounding whitespace in the output, as file and stdin lines already were.
+- Run with no hash and no `--file` from a terminal, hashid-rs now reads hashes typed on stdin (ending with Ctrl-D) and says so on stderr; it used to exit without output.
+- BLAKE2 hashes with the `$BLAKE2$` tag, the form hashcat modes 600/31000 and john `raw-blake2` take, are recognized as BLAKE2b-512, or BLAKE2s-256 and BLAKE2b-256.
+- yescrypt (`$y$`, the default shadow hash on current Linux distributions) and scrypt in `$7$` crypt format are recognized; both used to give no match.
+- scrypt in hashcat's `SCRYPT:` form no longer names john `scrypt`, and passlib's `$scrypt$` form no longer names hashcat 8900 or john `scrypt`; neither tool reads those forms.
+- Argon2id no longer names john `argon2`, which only takes Argon2d and Argon2i.
+- Snefru-128 and Snefru-256 name the john formats `snefru-128` and `snefru-256`.
+- CRC32 in hashcat's `checksum:seed` form (mode 11500, shared with CRC32C and MurmurHash) is recognized; it used to give no match.
+- Flask session cookies (JSON payload, timestamp, signature) are reported as such (hashcat 29100) instead of as a JWT.
 - `cargo install` no longer writes the man page and completions into the crate source directory; they are generated from the built binary at packaging time instead of by a build script.
 
 [Unreleased]: https://github.com/rangertaha/hashid-rs/compare/v0.1.0...HEAD

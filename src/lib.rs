@@ -311,6 +311,15 @@ fn by_length(h: &str) -> Vec<Candidate> {
             ));
             v.push(Candidate::new("double SHA1", Some(4500), None));
         }
+        48 => {
+            v.push(Candidate::new("Tiger-192", None, Some("tiger")));
+            v.push(Candidate::new("Haval-192", None, None));
+            v.push(Candidate::new(
+                "macOS v10.4-v10.6 (salted SHA1)",
+                Some(122),
+                Some("xsha"),
+            ));
+        }
         56 => {
             v.push(Candidate::new("SHA-224", Some(1300), Some("raw-sha224")));
             v.push(Candidate::new("SHA3-224", Some(17300), None));
@@ -596,6 +605,15 @@ mod tests {
     fn base64_flagged() {
         let c = identify("SGVsbG8gV29ybGQh");
         assert_eq!(c[0].name, "Base64 encoding, not a hash");
+    }
+
+    #[test]
+    fn tiger192_by_length() {
+        let c = identify("3293AC630C13F0245F92BBB1766E16167A4E58492DDE73F3");
+        assert_eq!(c[0].name, "Tiger-192");
+        assert_eq!(c[0].john.as_deref(), Some("tiger"));
+        assert!(c.iter().any(|c| c.name == "Haval-192"));
+        assert!(c.iter().any(|c| c.hashcat == Some(122)));
     }
 
     #[test]
