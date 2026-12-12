@@ -59,7 +59,7 @@ fn write_reports(reports: &[Report], json: bool) -> io::Result<()> {
 
 fn collect_inputs(cli: &Cli) -> Result<Vec<String>> {
     if let Some(h) = &cli.hash {
-        return Ok(vec![h.clone()]);
+        return Ok(vec![h.trim().to_string()]);
     }
     if let Some(path) = &cli.file {
         let f = File::open(path).with_context(|| format!("cannot open {path}"))?;

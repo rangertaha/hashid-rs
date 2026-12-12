@@ -99,3 +99,13 @@ fn no_match_reported() {
     let out = bin().arg("xyz").output().unwrap();
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "  no match\n");
 }
+
+#[test]
+fn argument_is_trimmed_like_file_lines() {
+    let out = bin()
+        .args(["--json", " 7196759210defdc0\r\n"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("\"hash\": \"7196759210defdc0\","), "{text}");
+}
