@@ -620,4 +620,85 @@ mod tests {
             .collect();
         assert_eq!(got, ["abc", MD5]);
     }
+
+    /// Accepts `room` bytes, then fails every write; flushes fail if
+    /// `flush_fails`.
+    struct Fails {
+        room: usize,
+        flush_fails: bool,
+    }
+
+    impl Write for Fails {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.room == 0 {
+                return Err(io::Error::other("disk full"));
+            }
+            let n = buf.len().min(self.room);
+            self.room -= n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            if self.flush_fails {
+                return Err(io::Error::other("flush failed"));
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_write_error_at_any_point_is_reported_as_a_write_error() {
+        let inputs = || vec![Ok(MD5.to_string()), Ok("xyz".to_string())].into_iter();
+        for json in [false, true] {
+            let mut all = Vec::new();
+            write_reports(&mut all, inputs(), json, false).ok().unwrap();
+            // Every cut-off point short of the whole output must fail.
+            for room in 0..all.len() {
+                let mut out = Fails {
+                    room,
+                    flush_fails: false,
+                };
+                match write_reports(&mut out, inputs(), json, false) {
+                    Err(Failure::Write(e)) => assert_eq!(e.to_string(), "disk full"),
+                    _ => panic!("json={json} room={room}: expected a write error"),
+                }
+            }
+            let mut out = Fails {
+                room: all.len(),
+                flush_fails: false,
+            };
+            assert!(write_reports(&mut out, inputs(), json, false).is_ok());
+        }
+    }
+
+    #[test]
+    fn interactive_flush_errors_are_write_errors() {
+        for json in [false, true] {
+            let mut out = Fails {
+                room: usize::MAX,
+                flush_fails: true,
+            };
+            let one = vec![Ok(MD5.to_string())].into_iter();
+            match write_reports(&mut out, one, json, true) {
+                Err(Failure::Write(e)) => assert_eq!(e.to_string(), "flush failed"),
+                _ => panic!("json={json}: expected a flush error"),
+            }
+            // Without a terminal nothing is flushed until the end.
+            let one = vec![Ok(MD5.to_string())].into_iter();
+            assert!(write_reports(&mut out, one, json, false).is_ok());
+        }
+    }
+
+    #[test]
+    fn shared_writer_forwards_writes_and_flushes() {
+        let mut out = Fails {
+            room: 3,
+            flush_fails: true,
+        };
+        let cell = RefCell::new(&mut out);
+        let mut w = SharedWriter(&cell);
+        assert_eq!(w.write(b"abcdef").unwrap(), 3);
+        assert_eq!(w.write(b"g").unwrap_err().to_string(), "disk full");
+        assert_eq!(w.flush().unwrap_err().to_string(), "flush failed");
+        assert_eq!(out.room, 0);
+    }
 }
