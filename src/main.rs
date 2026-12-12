@@ -30,7 +30,9 @@ fn main() -> Result<()> {
     }
     let cli = inv.cli;
 
-    let inputs = collect_inputs(&cli)?;
+    let stdin = io::stdin();
+    let tty = stdin.is_terminal();
+    let inputs = collect_inputs(&cli, stdin.lock(), tty, &mut io::stderr())?;
     let reports: Vec<Report> = inputs
         .into_iter()
         .map(|hash| {
@@ -57,7 +59,14 @@ fn write_reports(reports: &[Report], json: bool) -> io::Result<()> {
     out.flush()
 }
 
-fn collect_inputs(cli: &Cli) -> Result<Vec<String>> {
+/// Inputs from the hash argument, `--file`, or else `stdin`. When stdin is a
+/// terminal a short hint goes to `hint` before reading.
+fn collect_inputs<R: Read, W: Write>(
+    cli: &Cli,
+    stdin: R,
+    stdin_is_tty: bool,
+    hint: &mut W,
+) -> Result<Vec<String>> {
     if let Some(h) = &cli.hash {
         return Ok(vec![h.trim().to_string()]);
     }
@@ -65,10 +74,15 @@ fn collect_inputs(cli: &Cli) -> Result<Vec<String>> {
         let f = File::open(path).with_context(|| format!("cannot open {path}"))?;
         return read_lines(f).with_context(|| format!("cannot read {path}"));
     }
-    if io::stdin().is_terminal() {
-        return Ok(Vec::new());
+    if stdin_is_tty {
+        // Nothing was piped in: read what the user types, like the original.
+        // The hint is best effort; it only goes to stderr.
+        let _ = writeln!(
+            hint,
+            "hashid-rs: reading hashes from stdin, one per line; press Ctrl-D to finish"
+        );
     }
-    read_lines(io::stdin().lock()).context("cannot read stdin")
+    read_lines(stdin).context("cannot read stdin")
 }
 
 /// Read one hash per line. Read errors are reported; a line that is not valid
@@ -111,4 +125,48 @@ fn write_text<W: Write>(out: &mut W, reports: &[Report]) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cli(hash: Option<&str>) -> Cli {
+        Cli {
+            hash: hash.map(str::to_string),
+            file: None,
+            json: false,
+        }
+    }
+
+    #[test]
+    fn terminal_stdin_is_read_with_a_hint() {
+        let mut hint = Vec::new();
+        let got = collect_inputs(
+            &cli(None),
+            &b"5f4dcc3b5aa765d61d8327deb882cf99\n"[..],
+            true,
+            &mut hint,
+        )
+        .unwrap();
+        assert_eq!(got, ["5f4dcc3b5aa765d61d8327deb882cf99"]);
+        let hint = String::from_utf8(hint).unwrap();
+        assert!(hint.contains("Ctrl-D"), "{hint}");
+    }
+
+    #[test]
+    fn piped_stdin_has_no_hint() {
+        let mut hint = Vec::new();
+        let got = collect_inputs(&cli(None), &b"abc\n\n"[..], false, &mut hint).unwrap();
+        assert_eq!(got, ["abc"]);
+        assert!(hint.is_empty());
+    }
+
+    #[test]
+    fn argument_wins_over_stdin() {
+        let mut hint = Vec::new();
+        let got = collect_inputs(&cli(Some("x")), &b"y\n"[..], true, &mut hint).unwrap();
+        assert_eq!(got, ["x"]);
+        assert!(hint.is_empty());
+    }
 }
