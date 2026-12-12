@@ -72,11 +72,13 @@ fn collect_inputs(cli: &Cli) -> Result<Vec<String>> {
 }
 
 /// Read one hash per line. Read errors are reported; a line that is not valid
-/// UTF-8 is decoded lossily so the lines after it are still processed.
+/// UTF-8 is decoded lossily so the lines after it are still processed. A
+/// leading UTF-8 byte order mark (as some Windows editors write) is skipped.
 fn read_lines<R: Read>(mut r: R) -> io::Result<Vec<String>> {
     let mut buf = Vec::new();
     r.read_to_end(&mut buf)?;
-    Ok(buf
+    let text = buf.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&buf);
+    Ok(text
         .split(|&b| b == b'\n')
         .map(|l| String::from_utf8_lossy(l).trim().to_string())
         .filter(|l| !l.is_empty())

@@ -207,3 +207,32 @@ fn generator_flags_are_exclusive() {
         .assert()
         .code(2);
 }
+
+#[test]
+fn file_with_utf8_bom_and_crlf() {
+    let f = tempfile_named(
+        "bom",
+        "\u{feff}5f4dcc3b5aa765d61d8327deb882cf99\r\nda39a3ee5e6b4b0d3255bfef95601890afd80709\r\n",
+    );
+    let out = cmd().arg("--file").arg(f.path()).output().unwrap();
+    f.close();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.starts_with("[1] 5f4dcc3b5aa765d61d8327deb882cf99\n  MD5 "),
+        "{text:?}"
+    );
+    assert!(
+        text.contains("[2] da39a3ee5e6b4b0d3255bfef95601890afd80709\n  SHA1 "),
+        "{text:?}"
+    );
+}
+
+#[test]
+fn stdin_with_utf8_bom() {
+    let out = cmd()
+        .write_stdin("\u{feff}5f4dcc3b5aa765d61d8327deb882cf99\n")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.starts_with("  MD5 "), "{text:?}");
+}
