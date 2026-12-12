@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hashid-rs</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #222; }
+  code, pre { font-family: ui-monospace, monospace; }
+  pre { background: #f4f4f4; padding: 0.8rem; overflow-x: auto; border-radius: 4px; }
+  img { max-width: 100%; border-radius: 6px; }
+  .badges img { height: 20px; vertical-align: middle; margin: 2px; border-radius: 0; }
+  table { border-collapse: collapse; }
+  td { padding: 4px; vertical-align: top; }
+  h2 { margin-top: 2rem; }
+</style>
+</head>
+<body>
+<h1>hashid-rs</h1>
+<p class="badges">
+<a href="https://github.com/rangertaha/hashid-rs/actions/workflows/release.yml"><img src="https://github.com/rangertaha/hashid-rs/actions/workflows/release.yml/badge.svg" alt="Build"></a>
+<a href="https://rangertaha.github.io/hashid-rs/"><img src="https://img.shields.io/endpoint?url=https://rangertaha.github.io/hashid-rs/coverage.json" alt="Coverage"></a>
+<a href="https://github.com/rangertaha/hashid-rs/releases/latest"><img src="https://img.shields.io/github/v/release/rangertaha/hashid-rs" alt="Release"></a>
+<a href="https://crates.io/crates/hashid-rs"><img src="https://img.shields.io/crates/v/hashid-rs.svg" alt="crates.io"></a>
+<a href="https://rangertaha.github.io/hashid-rs/"><img src="https://img.shields.io/badge/docs-site-blue.svg" alt="Docs"></a>
+<a href="https://github.com/rangertaha/hashid-rs/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+<a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/rust-1.88%2B-orange.svg" alt="Rust 1.88+"></a>
+<a href="https://deps.rs/repo/github/rangertaha/hashid-rs"><img src="https://deps.rs/repo/github/rangertaha/hashid-rs/status.svg" alt="Dependencies"></a>
+<a href="https://github.com/rangertaha/hashid-rs/releases"><img src="https://img.shields.io/github/downloads/rangertaha/hashid-rs/total" alt="Downloads"></a>
+<a href="https://github.com/rangertaha/hashid-rs/stargazers"><img src="https://img.shields.io/github/stars/rangertaha/hashid-rs" alt="Stars"></a>
+</p>
+
+<p>Identifies the likely type of a hash. Input comes from an argument, a file, or
+stdin. Candidates are ranked with their hashcat mode and John the Ripper format
+name. The pattern table is written from public format specs.</p>
+
+<img src="images/identify.png" alt="hashid-rs identifying an MD5 hash">
+
+<h2>Install</h2>
+<p>From the <a href="https://github.com/rangertaha/hashid-rs/releases">Releases</a> page:</p>
+<pre>sudo dpkg -i hashid-rs_0.1.0-1_amd64.deb
+sudo rpm -i hashid-rs-0.1.0-1.x86_64.rpm</pre>
+<p>From crates.io or source:</p>
+<pre>cargo install hashid-rs
+# or
+git clone https://github.com/rangertaha/hashid-rs &amp;&amp; cd hashid-rs &amp;&amp; cargo build --release</pre>
+
+<h2>Usage</h2>
+<pre>$ hashid-rs 5f4dcc3b5aa765d61d8327deb882cf99
+  MD5                              [hashcat 0] [john raw-md5]
+  NTLM                             [hashcat 1000] [john nt]
+  ...
+
+$ hashid-rs --json 7196759210defdc0
+$ cat hashes.txt | hashid-rs</pre>
+<img src="images/json.png" alt="hashid-rs JSON output">
+
+<h2>Compared with the original</h2>
+<p>A clean-room reimplementation, written from public format specs rather than the
+original source. On the comparison cases, the original also recognizes the top
+type hashid-rs reports for MD5, SHA1, SHA256, bcrypt and md5crypt (5 of 5).
+hashid-rs also identifies JWT, which the original reports as unknown, and prints
+the hashcat mode and john format on each line plus <code>--json</code>.</p>
+<table><tr>
+<td><strong>hashid-rs</strong><br><img src="images/rs-sha1.png" alt="hashid-rs"></td>
+<td><strong>hashid (original)</strong><br><img src="images/orig-sha1.png" alt="original hashid"></td>
+</tr></table>
+
+<p>This site is published by GitHub Pages once the repository is public.</p>
+</body>
+</html>
