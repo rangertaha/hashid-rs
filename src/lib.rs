@@ -814,6 +814,114 @@ mod tests {
     }
 
     #[test]
+    fn every_hex_length_lists_its_top_type() {
+        // length, first candidate, its hashcat mode and john format, count
+        type Row = (
+            usize,
+            &'static str,
+            Option<u32>,
+            Option<&'static str>,
+            usize,
+        );
+        let table: [Row; 9] = [
+            (8, "CRC32", Some(11500), None, 4),
+            (16, "MySQL323 (pre-4.1)", Some(200), Some("mysql"), 4),
+            (32, "MD5", Some(0), Some("raw-md5"), 10),
+            (40, "SHA1", Some(100), Some("raw-sha1"), 6),
+            (48, "Tiger-192", None, Some("tiger"), 3),
+            (56, "SHA-224", Some(1300), Some("raw-sha224"), 4),
+            (64, "SHA-256", Some(1400), Some("raw-sha256"), 8),
+            (96, "SHA-384", Some(10800), Some("raw-sha384"), 3),
+            (128, "SHA-512", Some(1700), Some("raw-sha512"), 5),
+        ];
+        for (len, name, hashcat, john, count) in table {
+            let c = identify(&"0f".repeat(len / 2));
+            assert_eq!(c.len(), count, "{len}");
+            assert_eq!(
+                (c[0].name.as_str(), c[0].hashcat, c[0].john.as_deref()),
+                (name, hashcat, john),
+                "{len}"
+            );
+        }
+        let c = identify(&"0f".repeat(28));
+        assert_eq!(c[1].name, "SHA3-224");
+        assert_eq!(c[2].hashcat, Some(17700));
+        let c = identify(&"0f".repeat(48));
+        assert_eq!(c[1].name, "SHA3-384");
+        assert_eq!(c[2].hashcat, Some(17900));
+    }
+
+    #[test]
+    fn uppercase_hex_matches_like_lowercase() {
+        assert_eq!(
+            identify("5F4DCC3B5AA765D61D8327DEB882CF99"),
+            identify("5f4dcc3b5aa765d61d8327deb882cf99")
+        );
+    }
+
+    #[test]
+    fn sha256crypt() {
+        let c = identify("$5$7777657035274252$XftMj84MW.New1/ViLY5V4CM4Y7EBvfETaZsCW9vcJ8");
+        assert_eq!(
+            (c[0].hashcat, c[0].john.as_deref()),
+            (Some(7400), Some("sha256crypt"))
+        );
+    }
+
+    #[test]
+    fn phpbb3_and_phpass_length() {
+        let c = identify("$H$9y5boZ2wsUlgl2tI6b5PrRoADzYfXD1");
+        assert_eq!(c[0].hashcat, Some(400));
+        assert!(identify("$P$984478476IagS59wHZvyQMArzfx58u").is_empty());
+    }
+
+    #[test]
+    fn kerberos_unknown_etype_has_no_modes() {
+        let c = identify("$krb5tgs$99$user$realm$aa$bb");
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].name, "Kerberos 5 TGS-REP");
+        assert_eq!((c[0].hashcat, c[0].john.as_deref()), (None, None));
+    }
+
+    #[test]
+    fn blake2_tag_needs_a_known_length() {
+        assert!(identify(&format!("$BLAKE2${}", "ab".repeat(16))).is_empty());
+    }
+
+    #[test]
+    fn jwt_needs_three_base64url_parts() {
+        assert!(identify("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0").is_empty());
+        assert!(identify("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.a+b").is_empty());
+        assert!(identify("eyJhbGciOiJIUzI1NiJ9..abc").is_empty());
+    }
+
+    #[test]
+    fn mysql5_star_needs_40_hex() {
+        assert!(identify("*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E1").is_empty());
+        assert!(identify("*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E1Z").is_empty());
+    }
+
+    #[test]
+    fn netntlm_field_lengths() {
+        // v1 lengths with a v2-sized challenge field, and v2 with a short proof.
+        let lm = "a".repeat(48);
+        assert!(identify(&format!("u::d:{lm}:{lm}:1122")).is_empty());
+        assert!(identify("u::d:1122334455667788:abcd:0101").is_empty());
+        // Seven fields is neither version.
+        assert!(
+            identify("u::d:1122334455667788:1234567890abcdef1234567890abcdef:01:02").is_empty()
+        );
+    }
+
+    #[test]
+    fn surrounding_whitespace_is_ignored() {
+        assert_eq!(
+            identify("\t5f4dcc3b5aa765d61d8327deb882cf99 \r\n")[0].name,
+            "MD5"
+        );
+    }
+
+    #[test]
     fn empty_is_empty() {
         assert!(identify("").is_empty());
         assert!(identify("   ").is_empty());
