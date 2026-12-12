@@ -17,6 +17,7 @@ All notable changes to this project are kept here. The format follows
 - Kerberos TGS-REP, AS-REP and pre-auth hashes with AES etypes 17/18 now report hashcat modes 19600/19700, 32100/32200 and 19800/19900 (john `krb5pa-sha1` for pre-auth) instead of the RC4 etype 23 modes.
 - Django PBKDF2-SHA1 no longer reports hashcat 12001 (Atlassian) and Django bcrypt-SHA256 no longer reports hashcat 3200; john `django` is only listed for PBKDF2-SHA256, the one scheme that format takes.
 - Cisco IOS type 8 and type 9 now name the john formats `pbkdf2-hmac-sha256` and `scrypt`; `cisco-ios` is not a john format.
+- SHA3-256 no longer names john `raw-keccak-256`, which is Keccak-256; that name moved to Keccak-256, and SHA3-512/Keccak-512 now name `raw-sha3`/`raw-keccak`.
 
 ## [0.1.0] - 2026-12-12
 

@@ -302,12 +302,12 @@ fn by_length(h: &str) -> Vec<Candidate> {
         }
         64 => {
             v.push(Candidate::new("SHA-256", Some(1400), Some("raw-sha256")));
+            v.push(Candidate::new("SHA3-256", Some(17400), None));
             v.push(Candidate::new(
-                "SHA3-256",
-                Some(17400),
+                "Keccak-256",
+                Some(17800),
                 Some("raw-keccak-256"),
             ));
-            v.push(Candidate::new("Keccak-256", Some(17800), None));
             v.push(Candidate::new("RIPEMD-256", None, None));
             v.push(Candidate::new("SHA-512/256", None, None));
             v.push(Candidate::new("BLAKE2s-256", None, None));
@@ -321,8 +321,12 @@ fn by_length(h: &str) -> Vec<Candidate> {
         }
         128 => {
             v.push(Candidate::new("SHA-512", Some(1700), Some("raw-sha512")));
-            v.push(Candidate::new("SHA3-512", Some(17600), None));
-            v.push(Candidate::new("Keccak-512", Some(18000), None));
+            v.push(Candidate::new("SHA3-512", Some(17600), Some("raw-sha3")));
+            v.push(Candidate::new(
+                "Keccak-512",
+                Some(18000),
+                Some("raw-keccak"),
+            ));
             v.push(Candidate::new("Whirlpool", Some(6100), Some("whirlpool")));
             v.push(Candidate::new("BLAKE2b-512", Some(600), Some("raw-blake2")));
         }
@@ -357,6 +361,22 @@ mod tests {
     fn sha256_first() {
         let n = names(&"a".repeat(64));
         assert_eq!(n[0], "SHA-256");
+    }
+
+    #[test]
+    fn sha3_and_keccak_john_formats() {
+        let john = |h: &str, name: &str| {
+            identify(h)
+                .into_iter()
+                .find(|c| c.name == name)
+                .and_then(|c| c.john)
+        };
+        let h256 = "a".repeat(64);
+        let h512 = "a".repeat(128);
+        assert_eq!(john(&h256, "SHA3-256"), None);
+        assert_eq!(john(&h256, "Keccak-256").as_deref(), Some("raw-keccak-256"));
+        assert_eq!(john(&h512, "SHA3-512").as_deref(), Some("raw-sha3"));
+        assert_eq!(john(&h512, "Keccak-512").as_deref(), Some("raw-keccak"));
     }
 
     #[test]
