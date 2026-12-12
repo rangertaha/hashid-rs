@@ -40,6 +40,7 @@ All notable changes to this project are kept here. The format follows
 - A hash argument is trimmed of surrounding whitespace in the output, as file and stdin lines already were.
 - Run with no hash and no `--file` from a terminal, hashid-rs now reads hashes typed on stdin (ending with Ctrl-D) and says so on stderr; it used to exit without output.
 - BLAKE2 hashes with the `$BLAKE2$` tag, the form hashcat modes 600/31000 and john `raw-blake2` take, are recognized as BLAKE2b-512, or BLAKE2s-256 and BLAKE2b-256.
+- Untagged 128-digit hex no longer names hashcat 600 for BLAKE2b-512; hashcat only loads it with the `$BLAKE2$` tag.
 - yescrypt (`$y$`, the default shadow hash on current Linux distributions) and scrypt in `$7$` crypt format are recognized; both used to give no match.
 - scrypt in hashcat's `SCRYPT:` form no longer names john `scrypt`, and passlib's `$scrypt$` form no longer names hashcat 8900 or john `scrypt`; neither tool reads those forms.
 - Argon2id no longer names john `argon2`, which only takes Argon2d and Argon2i.

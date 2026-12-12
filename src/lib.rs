@@ -437,7 +437,8 @@ fn by_length(h: &str) -> Vec<Candidate> {
                 Some("raw-keccak"),
             ));
             v.push(Candidate::new("Whirlpool", Some(6100), Some("whirlpool")));
-            v.push(Candidate::new("BLAKE2b-512", Some(600), Some("raw-blake2")));
+            // hashcat 600 needs the `$BLAKE2$` tag handled above.
+            v.push(Candidate::new("BLAKE2b-512", None, Some("raw-blake2")));
         }
         _ => {}
     }
@@ -546,6 +547,15 @@ mod tests {
         let c = identify("29937c08");
         assert_eq!((c[0].name.as_str(), c[0].hashcat), ("CRC32", None));
         assert!(c.iter().all(|c| c.hashcat.is_none()), "{c:?}");
+    }
+
+    #[test]
+    fn untagged_blake2b_names_no_hashcat_mode() {
+        // hashcat 600 only loads BLAKE2b-512 with the `$BLAKE2$` tag; john's
+        // raw-blake2 takes the bare hex too.
+        let c = identify(&"0f".repeat(64));
+        let b = c.iter().find(|c| c.name == "BLAKE2b-512").unwrap();
+        assert_eq!((b.hashcat, b.john.as_deref()), (None, Some("raw-blake2")));
     }
 
     #[test]
