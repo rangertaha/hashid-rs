@@ -6,6 +6,10 @@ All notable changes to this project are kept here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- No longer panics when stdout is closed early, e.g. when piped into `head`.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

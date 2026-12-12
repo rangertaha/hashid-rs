@@ -73,9 +73,35 @@ impl Temp {
 }
 
 fn tempfile_with(contents: &str) -> Temp {
+    tempfile_named("default", contents)
+}
+
+fn tempfile_named(name: &str, contents: &str) -> Temp {
     let mut p = std::env::temp_dir();
-    p.push(format!("hashid-rs-test-{}.txt", std::process::id()));
+    p.push(format!("hashid-rs-test-{}-{name}.txt", std::process::id()));
     let mut f = std::fs::File::create(&p).unwrap();
     f.write_all(contents.as_bytes()).unwrap();
     Temp { path: p }
+}
+
+#[test]
+fn closed_stdout_does_not_panic() {
+    use std::io::Read;
+    use std::process::{Command as StdCommand, Stdio};
+
+    let f = tempfile_named("pipe", &"5f4dcc3b5aa765d61d8327deb882cf99\n".repeat(5000));
+    let mut child = StdCommand::new(assert_cmd::cargo::cargo_bin("hashid-rs"))
+        .arg("--file")
+        .arg(f.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = [0u8; 16];
+    child.stdout.take().unwrap().read_exact(&mut first).unwrap();
+    let out = child.wait_with_output().unwrap();
+    f.close();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("panicked"), "stderr: {stderr}");
+    assert!(out.status.success(), "status: {:?}", out.status);
 }

@@ -1,7 +1,7 @@
 mod cli;
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, IsTerminal, Read};
+use std::io::{self, BufRead, BufReader, BufWriter, IsTerminal, Read, Write};
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -28,12 +28,22 @@ fn main() -> Result<()> {
         })
         .collect();
 
-    if cli.json {
-        println!("{}", serde_json::to_string_pretty(&reports)?);
-    } else {
-        print_text(&reports);
+    match write_reports(&reports, cli.json) {
+        // The reader went away (e.g. `| head`); stop quietly.
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        r => Ok(r?),
     }
-    Ok(())
+}
+
+fn write_reports(reports: &[Report], json: bool) -> io::Result<()> {
+    let mut out = BufWriter::new(io::stdout().lock());
+    if json {
+        serde_json::to_writer_pretty(&mut out, reports)?;
+        writeln!(out)?;
+    } else {
+        write_text(&mut out, reports)?;
+    }
+    out.flush()
 }
 
 fn collect_inputs(cli: &Cli) -> Result<Vec<String>> {
@@ -64,14 +74,14 @@ fn read_lines<R: BufRead>(r: R) -> Vec<String> {
         .collect()
 }
 
-fn print_text(reports: &[Report]) {
+fn write_text<W: Write>(out: &mut W, reports: &[Report]) -> io::Result<()> {
     let many = reports.len() > 1;
     for (i, r) in reports.iter().enumerate() {
         if many {
-            println!("[{}] {}", i + 1, r.hash);
+            writeln!(out, "[{}] {}", i + 1, r.hash)?;
         }
         if r.candidates.is_empty() {
-            println!("  no match");
+            writeln!(out, "  no match")?;
         }
         for c in &r.candidates {
             let hashcat = c
@@ -83,10 +93,11 @@ fn print_text(reports: &[Report]) {
                 .as_deref()
                 .map(|j| format!("john {j}"))
                 .unwrap_or_else(|| "john -".to_string());
-            println!("  {:<32} [{}] [{}]", c.name, hashcat, john);
+            writeln!(out, "  {:<32} [{}] [{}]", c.name, hashcat, john)?;
         }
         if many {
-            println!();
+            writeln!(out)?;
         }
     }
+    Ok(())
 }
