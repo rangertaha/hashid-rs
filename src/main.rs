@@ -19,14 +19,15 @@ struct Report {
 fn main() -> Result<()> {
     let inv = Invocation::parse();
     if let Some(shell) = inv.completions {
-        let mut out = io::stdout().lock();
-        clap_complete::generate(shell, &mut Cli::command(), "hashid-rs", &mut out);
-        return Ok(());
+        // clap_complete panics if its writer fails, so render to memory first.
+        let mut buf = Vec::new();
+        clap_complete::generate(shell, &mut Cli::command(), "hashid-rs", &mut buf);
+        return quiet_on_broken_pipe(write_stdout(&buf));
     }
     if inv.man {
-        let mut out = io::stdout().lock();
-        clap_mangen::Man::new(Cli::command()).render(&mut out)?;
-        return Ok(());
+        let mut buf = Vec::new();
+        clap_mangen::Man::new(Cli::command()).render(&mut buf)?;
+        return quiet_on_broken_pipe(write_stdout(&buf));
     }
     let cli = inv.cli;
 
@@ -41,11 +42,21 @@ fn main() -> Result<()> {
         })
         .collect();
 
-    match write_reports(&reports, cli.json) {
-        // The reader went away (e.g. `| head`); stop quietly.
+    quiet_on_broken_pipe(write_reports(&reports, cli.json))
+}
+
+/// The reader went away (e.g. `| head`); stop quietly. Other errors fail.
+fn quiet_on_broken_pipe(r: io::Result<()>) -> Result<()> {
+    match r {
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         r => Ok(r?),
     }
+}
+
+fn write_stdout(bytes: &[u8]) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    out.write_all(bytes)?;
+    out.flush()
 }
 
 fn write_reports(reports: &[Report], json: bool) -> io::Result<()> {

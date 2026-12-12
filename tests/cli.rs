@@ -325,3 +325,19 @@ fn file_and_stdin_give_the_same_output() {
     assert!(from_file.status.success());
     assert_eq!(from_file.stdout, from_stdin.stdout);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn completions_write_error_fails_without_panic() {
+    for shell in ["bash", "zsh", "fish"] {
+        let full = std::fs::File::create("/dev/full").unwrap();
+        let out = std::process::Command::new(assert_cmd::cargo::cargo_bin("hashid-rs"))
+            .args(["--completions", shell])
+            .stdout(full)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains("panicked"), "{shell}: {stderr}");
+        assert_eq!(out.status.code(), Some(1), "{shell}: {stderr}");
+    }
+}
