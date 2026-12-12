@@ -231,13 +231,22 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         }
     }
 
-    // JWT: three base64url segments separated by dots, header starts "eyJ"
+    // JWT: three base64url segments separated by dots; header and payload are
+    // both JSON objects, so their base64 starts "ey". A Flask session cookie
+    // has the same shape but a base64 timestamp in the middle.
     if h.starts_with("eyJ") {
         let parts: Vec<&str> = h.split('.').collect();
         if parts.len() == 3 && parts.iter().all(|p| looks_base64url(p) && !p.is_empty()) {
+            if parts[1].starts_with("ey") {
+                return Some(vec![Candidate::new(
+                    "JWT (JSON Web Token)",
+                    Some(16500),
+                    None,
+                )]);
+            }
             return Some(vec![Candidate::new(
-                "JWT (JSON Web Token)",
-                Some(16500),
+                "Flask session cookie",
+                Some(29100),
                 None,
             )]);
         }
@@ -644,6 +653,17 @@ mod tests {
     fn jwt() {
         let c = identify("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.abcDEF123_-");
         assert_eq!(c[0].name, "JWT (JSON Web Token)");
+    }
+
+    #[test]
+    fn flask_session_cookie_is_not_jwt() {
+        // The middle part of a Flask cookie is a timestamp, not a JSON payload.
+        let c = identify("eyJ1c2VybmFtZSI6ImFkbWluIn0.YjdgRQ.1OTlf1PD0H9wXsu_qS0aywAJVD8");
+        assert_eq!(c.len(), 1);
+        assert_eq!(
+            (c[0].name.as_str(), c[0].hashcat),
+            ("Flask session cookie", Some(29100))
+        );
     }
 
     #[test]
