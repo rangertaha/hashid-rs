@@ -1,0 +1,81 @@
+use assert_cmd::Command;
+use predicates::prelude::*;
+use std::io::Write;
+
+fn cmd() -> Command {
+    Command::cargo_bin("hashid-rs").unwrap()
+}
+
+#[test]
+fn argument_md5() {
+    cmd()
+        .arg("5f4dcc3b5aa765d61d8327deb882cf99")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("MD5"))
+        .stdout(predicate::str::contains("hashcat 0"))
+        .stdout(predicate::str::contains("NTLM"));
+}
+
+#[test]
+fn bcrypt_single_candidate() {
+    cmd()
+        .arg("$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("bcrypt"))
+        .stdout(predicate::str::contains("hashcat 3200"));
+}
+
+#[test]
+fn json_output() {
+    cmd()
+        .arg("--json")
+        .arg("da39a3ee5e6b4b0d3255bfef95601890afd80709")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"name\": \"SHA1\""))
+        .stdout(predicate::str::contains("\"hashcat\": 100"));
+}
+
+#[test]
+fn reads_stdin() {
+    let mut c = cmd();
+    c.write_stdin("5f4dcc3b5aa765d61d8327deb882cf99\nda39a3ee5e6b4b0d3255bfef95601890afd80709\n");
+    c.assert()
+        .success()
+        .stdout(predicate::str::contains("MD5"))
+        .stdout(predicate::str::contains("SHA1"));
+}
+
+#[test]
+fn reads_file() {
+    let f = tempfile_with("$6$salt$abcdef\n");
+    cmd()
+        .arg("--file")
+        .arg(f.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("sha512crypt"));
+    f.close();
+}
+
+struct Temp {
+    path: std::path::PathBuf,
+}
+impl Temp {
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+    fn close(self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn tempfile_with(contents: &str) -> Temp {
+    let mut p = std::env::temp_dir();
+    p.push(format!("hashid-rs-test-{}.txt", std::process::id()));
+    let mut f = std::fs::File::create(&p).unwrap();
+    f.write_all(contents.as_bytes()).unwrap();
+    Temp { path: p }
+}
