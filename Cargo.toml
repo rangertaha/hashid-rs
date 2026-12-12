@@ -26,6 +26,10 @@ assert_cmd = "2"
 predicates = "3"
 proptest = { version = "1", default-features = false, features = ["std"] }
 
+[profile.release]
+# The .deb is stripped by cargo-deb; the .rpm and tarballs take the binary as built.
+strip = true
+
 [package.metadata.deb]
 maintainer = "Rangertaha"
 copyright = "2026 Rangertaha"
