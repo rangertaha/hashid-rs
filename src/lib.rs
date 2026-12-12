@@ -301,14 +301,15 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         ]);
     }
 
-    // MySQL 4.1+ (SHA1 of SHA1), printed with a leading '*'
+    // MySQL 4.1+ (SHA1 of SHA1), printed with a leading '*'. john loads it as
+    // is; hashcat 300 wants the 40 hex digits without the '*'.
     if let Some(rest) = h.strip_prefix('*')
         && rest.len() == 40
         && is_hex(rest)
     {
         return Some(vec![Candidate::new(
             "MySQL 4.1+ (mysql5, double SHA1)",
-            Some(300),
+            None,
             Some("mysql-sha1"),
         )]);
     }
@@ -559,6 +560,18 @@ mod tests {
     }
 
     #[test]
+    fn mysql5_star_names_no_hashcat_mode() {
+        // hashcat 300 takes the 40 hex digits without the leading '*'.
+        let c = identify("*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19");
+        assert_eq!(
+            (c[0].hashcat, c[0].john.as_deref()),
+            (None, Some("mysql-sha1"))
+        );
+        let c = identify("2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19");
+        assert!(c.iter().any(|c| c.hashcat == Some(300)));
+    }
+
+    #[test]
     fn sha512crypt() {
         let c = identify("$6$saltstring$abcdefg");
         assert_eq!(c[0].hashcat, Some(1800));
@@ -707,13 +720,15 @@ mod tests {
     #[test]
     fn mysql5_star() {
         let c = identify("*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19");
-        assert_eq!(c[0].hashcat, Some(300));
+        assert_eq!(c[0].name, "MySQL 4.1+ (mysql5, double SHA1)");
+        assert_eq!(c[0].john.as_deref(), Some("mysql-sha1"));
     }
 
     #[test]
     fn mysql5_star_lowercase() {
         let c = identify("*2470c0c06dee42fd1618bb99005adca2ec9d1e19");
-        assert_eq!(c[0].hashcat, Some(300));
+        assert_eq!(c[0].name, "MySQL 4.1+ (mysql5, double SHA1)");
+        assert_eq!(c[0].john.as_deref(), Some("mysql-sha1"));
     }
 
     #[test]
