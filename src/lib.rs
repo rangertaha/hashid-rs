@@ -220,8 +220,9 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         ("$krb5pa$", "AS-REQ"),
     ] {
         if let Some(rest) = h.strip_prefix(prefix) {
-            let etype = rest.split('$').next().unwrap_or("");
-            let (hashcat, john) = match (kind, etype) {
+            let fields: Vec<&str> = rest.split('$').collect();
+            let etype = fields[0];
+            let (mut hashcat, john) = match (kind, etype) {
                 ("TGS-REP", "23") => (Some(13100), Some("krb5tgs")),
                 ("TGS-REP", "17") => (Some(19600), None),
                 ("TGS-REP", "18") => (Some(19700), None),
@@ -233,6 +234,17 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
                 ("AS-REQ", "18") => (Some(19900), Some("krb5pa-sha1")),
                 _ => (None, None),
             };
+            // john writes two forms hashcat does not load: AS-REP without the
+            // `user:` before the checksum, and AES pre-auth with a salt field
+            // (`user$realm$salt$hash` instead of `user$realm$hash`).
+            let john_only = match (kind, etype) {
+                ("AS-REP", "23") => !fields.get(1).is_some_and(|f| f.contains(':')),
+                ("AS-REQ", "17" | "18") => fields.len() != 4,
+                _ => false,
+            };
+            if john_only {
+                hashcat = None;
+            }
             let name = match etype {
                 "17" | "18" | "23" => format!("Kerberos 5 {kind}, etype {etype}"),
                 _ => format!("Kerberos 5 {kind}"),
@@ -572,6 +584,38 @@ mod tests {
     }
 
     #[test]
+    fn kerberos_john_forms_name_no_hashcat_mode() {
+        let modes = |h: &str| {
+            let c = identify(h);
+            (c[0].hashcat, c[0].john.clone())
+        };
+        let s = |x: &str| Some(x.to_string());
+        // john's pre-auth form has a salt field hashcat does not take.
+        assert_eq!(
+            modes("$krb5pa$18$user1$EXAMPLE.COM$$2a0e68168d1eac344da458599c3a2b33"),
+            (None, s("krb5pa-sha1"))
+        );
+        assert_eq!(
+            modes("$krb5pa$17$user1$EXAMPLE.COM$salt$c5461873dc13665771b98ba80be53939"),
+            (None, s("krb5pa-sha1"))
+        );
+        // john's AS-REP form without a user name.
+        assert_eq!(
+            modes("$krb5asrep$23$771adbc2397abddef676742924414f2b$2df6eb2d9c71820dc3fa"),
+            (None, s("krb5asrep"))
+        );
+        // The hashcat forms keep their modes.
+        assert_eq!(
+            modes("$krb5pa$18$hashcat$HASHCATDOMAIN.COM$96c289009b05181bfd320629"),
+            (Some(19900), s("krb5pa-sha1"))
+        );
+        assert_eq!(
+            modes("$krb5asrep$23$user@domain.com:3e156ada591263b8aab0965f5aebd837$0074"),
+            (Some(18200), s("krb5asrep"))
+        );
+    }
+
+    #[test]
     fn sha512crypt() {
         let c = identify("$6$saltstring$abcdefg");
         assert_eq!(c[0].hashcat, Some(1800));
@@ -691,11 +735,11 @@ mod tests {
             (Some(7500), s("krb5pa-md5"))
         );
         assert_eq!(
-            mode("$krb5pa$17$user$REALM$$aabb"),
+            mode("$krb5pa$17$user$REALM$aabb"),
             (Some(19800), s("krb5pa-sha1"))
         );
         assert_eq!(
-            mode("$krb5pa$18$user$REALM$$aabb"),
+            mode("$krb5pa$18$user$REALM$aabb"),
             (Some(19900), s("krb5pa-sha1"))
         );
     }

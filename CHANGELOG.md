@@ -29,6 +29,7 @@ All notable changes to this project are kept here. The format follows
 - MySQL 4.1+ hashes with a leading `*` no longer name hashcat 300, which takes the hash without the `*`; the bare 40-digit form still lists it.
 - NetNTLMv1/v2 now require the response and challenge fields to be hex of the right length; any six colon-separated fields, such as an IPv6 address, used to match NetNTLMv2.
 - Kerberos TGS-REP, AS-REP and pre-auth hashes with AES etypes 17/18 now report hashcat modes 19600/19700, 32100/32200 and 19800/19900 (john `krb5pa-sha1` for pre-auth) instead of the RC4 etype 23 modes.
+- Kerberos hashes in john's own forms, AS-REP without a user name and AES pre-auth with a salt field, no longer name hashcat 18200 or 19800/19900, which do not load them.
 - Django PBKDF2-SHA1 no longer reports hashcat 12001 (Atlassian) and Django bcrypt-SHA256 no longer reports hashcat 3200; john `django` is only listed for PBKDF2-SHA256, the one scheme that format takes.
 - Cisco IOS type 8 and type 9 now name the john formats `pbkdf2-hmac-sha256` and `scrypt`; `cisco-ios` is not a john format.
 - SHA3-256 no longer names john `raw-keccak-256`, which is Keccak-256; that name moved to Keccak-256, and SHA3-512/Keccak-512 now name `raw-sha3`/`raw-keccak`.
