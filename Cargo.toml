@@ -38,7 +38,7 @@ assets = [
     ["LICENSE", "usr/share/doc/hashid-rs/LICENSE", "644"],
     ["target/assets/hashid-rs.1", "usr/share/man/man1/hashid-rs.1", "644"],
     ["target/assets/hashid-rs.bash", "usr/share/bash-completion/completions/hashid-rs", "644"],
-    ["target/assets/_hashid-rs", "usr/share/zsh/site-functions/_hashid-rs", "644"],
+    ["target/assets/_hashid-rs", "usr/share/zsh/vendor-completions/_hashid-rs", "644"],
     ["target/assets/hashid-rs.fish", "usr/share/fish/vendor_completions.d/hashid-rs.fish", "644"],
 ]
 
