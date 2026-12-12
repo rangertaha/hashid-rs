@@ -4,10 +4,10 @@ use std::fs::File;
 use std::io::{self, BufWriter, IsTerminal, Read, Write};
 
 use anyhow::{Context, Result};
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use serde::Serialize;
 
-use cli::Cli;
+use cli::{Cli, Invocation};
 use hashid_rs::{Candidate, identify};
 
 #[derive(Serialize)]
@@ -17,7 +17,18 @@ struct Report {
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let inv = Invocation::parse();
+    if let Some(shell) = inv.completions {
+        let mut out = io::stdout().lock();
+        clap_complete::generate(shell, &mut Cli::command(), "hashid-rs", &mut out);
+        return Ok(());
+    }
+    if inv.man {
+        let mut out = io::stdout().lock();
+        clap_mangen::Man::new(Cli::command()).render(&mut out)?;
+        return Ok(());
+    }
+    let cli = inv.cli;
 
     let inputs = collect_inputs(&cli)?;
     let reports: Vec<Report> = inputs

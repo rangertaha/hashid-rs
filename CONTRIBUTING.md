@@ -9,6 +9,7 @@ make build        # cargo build --release
 make test         # unit and integration tests
 make e2e          # end-to-end tests against the built binary
 make compare      # black-box diff against the original hashid (if installed)
+make deb rpm      # packages with the man page and completions (needs cargo-deb, cargo-generate-rpm)
 ```
 
 You can also run the tools directly:

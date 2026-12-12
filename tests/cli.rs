@@ -167,3 +167,43 @@ fn hash_argument_and_file_conflict() {
         .code(2)
         .stderr(predicate::str::contains("cannot be used with"));
 }
+
+#[test]
+fn man_page_from_binary() {
+    let out = cmd().arg("--man").output().unwrap();
+    assert!(out.status.success());
+    let man = String::from_utf8(out.stdout).unwrap();
+    assert!(man.contains(".TH hashid-rs 1"), "{man}");
+    assert!(man.contains("\\-\\-file"), "{man}");
+    assert!(!man.contains("completions"), "{man}");
+    assert!(!man.contains("\\-\\-man"), "{man}");
+}
+
+#[test]
+fn completions_from_binary() {
+    for shell in ["bash", "zsh", "fish"] {
+        let out = cmd().args(["--completions", shell]).output().unwrap();
+        assert!(out.status.success(), "{shell}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(text.contains("hashid-rs"), "{shell}: {text}");
+        assert!(text.contains("file"), "{shell}: {text}");
+        assert!(!text.contains("completions"), "{shell}: {text}");
+        assert!(!text.contains("--man"), "{shell}: {text}");
+    }
+}
+
+#[test]
+fn generator_flags_hidden_from_help() {
+    let out = cmd().arg("--help").output().unwrap();
+    let help = String::from_utf8(out.stdout).unwrap();
+    assert!(!help.contains("--man"), "{help}");
+    assert!(!help.contains("--completions"), "{help}");
+}
+
+#[test]
+fn generator_flags_are_exclusive() {
+    cmd()
+        .args(["--man", "5f4dcc3b5aa765d61d8327deb882cf99"])
+        .assert()
+        .code(2);
+}

@@ -76,12 +76,8 @@ jobs:
       - uses: taiki-e/install-action@48b904a029685cd4d00a8383ab8917d0a44530b0 # v2.44.0
         with:
           tool: cargo-deb,cargo-generate-rpm
-      - name: Build release
-        run: cargo build --release --locked
-      - name: Build .deb
-        run: cargo deb --no-build
-      - name: Build .rpm
-        run: cargo generate-rpm
+      - name: Build .deb and .rpm with man page and completions
+        run: make deb rpm
       - name: Static musl binary
         run: |
           sudo apt-get update && sudo apt-get install -y musl-tools
@@ -95,7 +91,7 @@ jobs:
           tar -C . -czf "dist/${BIN}-${ver}-x86_64-unknown-linux-musl.tar.gz" \
             -C target/x86_64-unknown-linux-musl/release "$BIN" \
             -C "$GITHUB_WORKSPACE" README.md LICENSE \
-            -C target/dist "${BIN}.1"
+            -C target/assets "${BIN}.1" "${BIN}.bash" "_${BIN}" "${BIN}.fish"
       - uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: packages-x86_64
@@ -112,13 +108,18 @@ jobs:
           tool: cross
       - name: Static aarch64 binary
         run: cross build --release --locked --target aarch64-unknown-linux-musl
+      # The man page and completions don't depend on the target; generate them
+      # with a native build, since the aarch64 binary can't run on this runner.
+      - name: Man page and completions
+        run: make assets
       - name: Stage artifact
         run: |
           ver="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           mkdir -p dist
           tar -C target/aarch64-unknown-linux-musl/release -czf \
             "dist/${BIN}-${ver}-aarch64-unknown-linux-musl.tar.gz" "$BIN" \
-            -C "$GITHUB_WORKSPACE" README.md LICENSE
+            -C "$GITHUB_WORKSPACE" README.md LICENSE \
+            -C target/assets "${BIN}.1" "${BIN}.bash" "_${BIN}" "${BIN}.fish"
       - uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: packages-aarch64
