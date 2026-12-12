@@ -129,12 +129,9 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
             Some("md5crypt"),
         )]);
     }
+    // john's argon2 format covers Argon2d and Argon2i only.
     if h.starts_with("$argon2id$") {
-        return Some(vec![Candidate::new(
-            "Argon2id",
-            Some(34000),
-            Some("argon2"),
-        )]);
+        return Some(vec![Candidate::new("Argon2id", Some(34000), None)]);
     }
     if h.starts_with("$argon2i$") {
         return Some(vec![Candidate::new("Argon2i", Some(34000), Some("argon2"))]);
@@ -508,6 +505,23 @@ mod tests {
     fn argon2id() {
         let c = identify("$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$aaaa");
         assert_eq!(c[0].name, "Argon2id");
+    }
+
+    #[test]
+    fn argon2_john_format_only_for_d_and_i() {
+        // john's argon2 format takes Argon2d and Argon2i, not Argon2id.
+        let id = identify(
+            "$argon2id$v=19$m=65536,t=3,p=1$FBMjI4RJBhIykCgol1KEJA$2ky5GAdhT1kH4kIgPN/oERE3Taiy43vNN70a3HpiKQU",
+        );
+        assert_eq!((id[0].hashcat, id[0].john.as_deref()), (Some(34000), None));
+        let i = identify(
+            "$argon2i$v=19$m=4096,t=3,p=1$ZGFtYWdlX2RvbmU$N59QwnpxDQZRj1/cO6bqm408dD6Z2Z9LKYpwFJSPVKA",
+        );
+        assert_eq!(i[0].john.as_deref(), Some("argon2"));
+        let d = identify(
+            "$argon2d$v=19$m=4096,t=3,p=1$ZGFtYWdlX2RvbmU$w9w3s5/zV8+PcAZlJhnTCOE+vBkZssmZf6jOq3dKv50",
+        );
+        assert_eq!(d[0].john.as_deref(), Some("argon2"));
     }
 
     #[test]
