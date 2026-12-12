@@ -84,6 +84,9 @@ $ hashid-rs --file hashes.txt
 $ cat hashes.txt | hashid-rs
 ```
 
+The longest line read is 65536 bytes. A longer line is reported on stderr and
+skipped, and the rest of the input is still read.
+
 JSON output:
 
 ![hashid-rs JSON output](docs/images/json.png)

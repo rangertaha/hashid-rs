@@ -1,5 +1,12 @@
 use clap::Parser;
 
+/// Long description for `--help` and the man page.
+const LONG_ABOUT: &str = "Identify the likely type of a hash.
+
+Hashes are read one per line from --file or stdin. A line longer than 65536 \
+bytes (the longest line read) is reported on stderr and skipped, and the rest \
+of the input is still read.";
+
 /// What the binary parses: the public options plus hidden packaging flags.
 /// The man page and completions are generated from `Cli` alone, so the
 /// packaging flags never show up in them.
@@ -7,7 +14,8 @@ use clap::Parser;
 #[command(
     name = "hashid-rs",
     version,
-    about = "Identify the likely type of a hash."
+    about = "Identify the likely type of a hash.",
+    long_about = LONG_ABOUT
 )]
 pub struct Invocation {
     #[command(flatten)]
@@ -24,7 +32,7 @@ pub struct Invocation {
 
 /// Identify the likely type of a hash.
 #[derive(Parser)]
-#[command(name = "hashid-rs", version, about)]
+#[command(name = "hashid-rs", version, about, long_about = LONG_ABOUT)]
 pub struct Cli {
     /// Hash to identify. Omit to read from --file or stdin.
     pub hash: Option<String>,

@@ -387,3 +387,70 @@ fn output_streams_before_input_ends() {
         String::from_utf8_lossy(&first)
     );
 }
+
+#[test]
+fn overlong_line_is_reported_once_and_skipped() {
+    // One 1 MiB line with no hash in it, then a real hash.
+    let mut input = vec![b'a'; 1 << 20];
+    input.extend_from_slice(b"\n5f4dcc3b5aa765d61d8327deb882cf99\n");
+    let out = cmd().write_stdin(input.clone()).output().unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stdout.starts_with("  MD5 "),
+        "{}",
+        &stdout[..stdout.len().min(200)]
+    );
+    assert_eq!(
+        stderr.matches("longer than 65536 bytes").count(),
+        1,
+        "{stderr}"
+    );
+    assert!(stderr.contains("line 1 "), "{stderr}");
+
+    let f = tempfile_named("long", "");
+    std::fs::write(f.path(), &input).unwrap();
+    let out = cmd().arg("--file").arg(f.path()).output().unwrap();
+    f.close();
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("  MD5 "));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("longer than 65536 bytes"));
+}
+
+#[test]
+fn longest_line_read_is_documented() {
+    let out = cmd().arg("--man").output().unwrap();
+    let man = String::from_utf8(out.stdout).unwrap();
+    assert!(man.contains("65536"), "{man}");
+    let out = cmd().arg("--help").output().unwrap();
+    assert!(String::from_utf8(out.stdout).unwrap().contains("65536"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn endless_line_keeps_memory_flat() {
+    use std::process::{Command as StdCommand, Stdio};
+    let mut child = StdCommand::new(assert_cmd::cargo::cargo_bin("hashid-rs"))
+        .stdin(std::fs::File::open("/dev/zero").unwrap())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let status =
+        std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap_or_default();
+    child.kill().unwrap();
+    let out = child.wait_with_output().unwrap();
+    let rss_kb: u64 = status
+        .lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))
+        .and_then(|v| v.split_whitespace().next()?.parse().ok())
+        .expect("process exited early");
+    assert!(rss_kb < 32 * 1024, "peak RSS {rss_kb} kB");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stderr.matches("longer than 65536 bytes").count(),
+        1,
+        "{stderr}"
+    );
+}

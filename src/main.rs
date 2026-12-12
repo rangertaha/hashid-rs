@@ -133,7 +133,8 @@ fn collect_inputs<'a, R: Read + 'a, W: Write>(
     }
     if let Some(path) = &cli.file {
         let f = File::open(path).with_context(|| format!("cannot open {path}"))?;
-        return Ok((Box::new(Lines::new(f)), path.clone()));
+        let lines = Lines::new(f, warn_too_long(path.clone()));
+        return Ok((Box::new(lines), path.clone()));
     }
     if stdin_is_tty {
         // Nothing was piped in: read what the user types, like the original.
@@ -143,42 +144,93 @@ fn collect_inputs<'a, R: Read + 'a, W: Write>(
             "hashid-rs: reading hashes from stdin, one per line; press Ctrl-D to finish"
         );
     }
-    Ok((Box::new(Lines::new(stdin)), "stdin".to_string()))
+    let lines = Lines::new(stdin, warn_too_long("stdin".to_string()));
+    Ok((Box::new(lines), "stdin".to_string()))
 }
 
-/// One hash per line, read as needed. A line that is not valid UTF-8 is
-/// decoded lossily so the lines after it are still processed, and blank lines
-/// are skipped. A leading UTF-8 byte order mark (as some Windows editors
-/// write) is skipped. Iteration ends after the first read error.
-struct Lines<R> {
+/// The longest line read from `--file` or stdin, in bytes, not counting the
+/// line ending. Hashes are far shorter; a longer line is skipped.
+const MAX_LINE: usize = 64 * 1024;
+
+/// Called with the 1-based number of a line longer than [`MAX_LINE`].
+type TooLong<'a> = Box<dyn FnMut(u64) + 'a>;
+
+/// One hash per line, read as needed with memory bounded by [`MAX_LINE`]. A
+/// line that is not valid UTF-8 is decoded lossily so the lines after it are
+/// still processed, and blank lines are skipped. A leading UTF-8 byte order
+/// mark (as some Windows editors write) is skipped. A line longer than
+/// [`MAX_LINE`] is reported once through `too_long` and skipped. Iteration
+/// ends after the first read error.
+struct Lines<'a, R> {
     r: BufReader<R>,
-    first: bool,
+    line: u64,
     done: bool,
     buf: Vec<u8>,
+    too_long: TooLong<'a>,
 }
 
-impl<R: Read> Lines<R> {
-    fn new(r: R) -> Self {
+impl<'a, R: Read> Lines<'a, R> {
+    fn new(r: R, too_long: TooLong<'a>) -> Self {
         Lines {
             r: BufReader::new(r),
-            first: true,
+            line: 0,
             done: false,
             buf: Vec::new(),
+            too_long,
+        }
+    }
+
+    /// Read the next physical line into `buf`, or as much of it as fits.
+    /// Returns whether a line was read and whether it was too long.
+    fn read_line(&mut self) -> io::Result<Option<bool>> {
+        self.buf.clear();
+        let mut any = false;
+        let mut too_long = false;
+        loop {
+            let chunk = match self.r.fill_buf() {
+                Ok(c) => c,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            if chunk.is_empty() {
+                // End of input; an unterminated last line still counts.
+                return Ok(any.then_some(too_long));
+            }
+            if !any {
+                any = true;
+                self.line += 1;
+            }
+            let end = chunk.iter().position(|&b| b == b'\n');
+            let part = &chunk[..end.unwrap_or(chunk.len())];
+            if !too_long {
+                if self.buf.len() + part.len() > MAX_LINE {
+                    too_long = true;
+                    self.buf.clear();
+                    (self.too_long)(self.line);
+                } else {
+                    self.buf.extend_from_slice(part);
+                }
+            }
+            let used = part.len() + usize::from(end.is_some());
+            self.r.consume(used);
+            if end.is_some() {
+                return Ok(Some(too_long));
+            }
         }
     }
 }
 
-impl<R: Read> Iterator for Lines<R> {
+impl<R: Read> Iterator for Lines<'_, R> {
     type Item = Input;
 
     fn next(&mut self) -> Option<Input> {
         while !self.done {
-            self.buf.clear();
-            match self.r.read_until(b'\n', &mut self.buf) {
-                Ok(0) => self.done = true,
-                Ok(_) => {
+            match self.read_line() {
+                Ok(None) => self.done = true,
+                Ok(Some(true)) => {}
+                Ok(Some(false)) => {
                     let mut line = &self.buf[..];
-                    if std::mem::take(&mut self.first) {
+                    if self.line == 1 {
                         line = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
                     }
                     let line = String::from_utf8_lossy(line);
@@ -195,6 +247,13 @@ impl<R: Read> Iterator for Lines<R> {
         }
         None
     }
+}
+
+/// Reports an overlong line on stderr, best effort.
+fn warn_too_long(source: String) -> TooLong<'static> {
+    Box::new(move |n| {
+        eprintln!("hashid-rs: {source}: line {n} is longer than {MAX_LINE} bytes; skipped");
+    })
 }
 
 fn write_text<W: Write>(
@@ -305,7 +364,7 @@ mod tests {
 
     #[test]
     fn lines_stop_after_a_read_error() {
-        let mut lines = Lines::new(FailAfter(b"abc\n\n  def  \nghi"));
+        let mut lines = Lines::new(FailAfter(b"abc\n\n  def  \nghi"), Box::new(|_| {}));
         assert_eq!(lines.next().unwrap().unwrap(), "abc");
         assert_eq!(lines.next().unwrap().unwrap(), "def");
         // The unterminated last line is lost with the failed read.
@@ -315,7 +374,7 @@ mod tests {
 
     #[test]
     fn lines_strip_only_a_leading_bom() {
-        let got: Vec<String> = Lines::new(&b"\xef\xbb\xbfa\n\xef\xbb\xbfb\n"[..])
+        let got: Vec<String> = Lines::new(&b"\xef\xbb\xbfa\n\xef\xbb\xbfb\n"[..], Box::new(|_| {}))
             .map(Result::unwrap)
             .collect();
         assert_eq!(got, ["a", "\u{feff}b"]);
@@ -368,5 +427,43 @@ mod tests {
                 _ => panic!("json={json}: expected a write error"),
             }
         }
+    }
+
+    #[test]
+    fn lines_cap_skips_overlong_lines_with_bounded_memory() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        let mut input = Vec::new();
+        input.extend(std::iter::repeat_n(b'x', MAX_LINE)); // line 1: kept
+        input.extend_from_slice(b"\n\n"); // line 2: blank
+        input.extend(std::iter::repeat_n(b'y', MAX_LINE + 1)); // line 3: skipped
+        input.extend_from_slice(b"\r\nabc\n"); // line 4
+        input.extend(std::iter::repeat_n(b'z', 3 * MAX_LINE)); // line 5, unterminated
+        let skipped = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&skipped);
+        let mut lines = Lines::new(&input[..], Box::new(move |n| seen.borrow_mut().push(n)));
+        let first = lines.next().unwrap().unwrap();
+        assert_eq!(first.len(), MAX_LINE);
+        assert!(first.bytes().all(|b| b == b'x'));
+        assert_eq!(lines.next().unwrap().unwrap(), "abc");
+        assert!(lines.next().is_none());
+        assert!(
+            lines.buf.capacity() <= 2 * MAX_LINE,
+            "{}",
+            lines.buf.capacity()
+        );
+        assert_eq!(*skipped.borrow(), [3, 5]);
+    }
+
+    #[test]
+    fn lines_cap_counts_the_bom_but_still_strips_it() {
+        let mut input = b"\xef\xbb\xbf".to_vec();
+        input.extend(std::iter::repeat_n(b'a', MAX_LINE - 3));
+        let got: Vec<String> = Lines::new(&input[..], Box::new(|_| panic!("not too long")))
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].len(), MAX_LINE - 3);
     }
 }

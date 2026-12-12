@@ -24,6 +24,7 @@ All notable changes to this project are kept here. The format follows
 - `--file` no longer stops silently at the first line that is not valid UTF-8, and stdin no longer rejects the whole input for one such line.
 - `--file` on a path that cannot be read (such as a directory) is now an error instead of empty output.
 - `--file` and stdin input is identified and written line by line; every report used to be held in memory until the end, about 1.5 GB for a million hashes.
+- Lines from `--file` and stdin are capped at 65536 bytes; a longer line is reported on stderr and skipped. Input with no line breaks, such as `/dev/zero`, used to grow memory without limit.
 - Passing a hash argument together with `--file` is now a usage error; the file used to be ignored without a warning.
 - MySQL 4.1+ hashes with a leading `*` are recognized in lowercase hex too.
 - MySQL 4.1+ hashes with a leading `*` no longer name hashcat 300, which takes the hash without the `*`; the bare 40-digit form still lists it.
