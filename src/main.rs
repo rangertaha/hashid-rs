@@ -286,7 +286,11 @@ impl<R: Read> Iterator for Lines<'_, R> {
 /// Reports an overlong line on stderr, best effort.
 fn warn_too_long(source: String) -> TooLong<'static> {
     Box::new(move |n| {
-        eprintln!("hashid-rs: {source}: line {n} is longer than {MAX_LINE} bytes; skipped");
+        // eprintln! would panic if stderr can't be written (e.g. a full disk).
+        let _ = writeln!(
+            io::stderr(),
+            "hashid-rs: {source}: line {n} is longer than {MAX_LINE} bytes; skipped"
+        );
     })
 }
 

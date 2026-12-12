@@ -476,3 +476,27 @@ fn file_path_need_not_be_utf8() {
     );
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("  MD5 "));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn overlong_line_warning_survives_a_full_stderr() {
+    use std::process::{Command as StdCommand, Stdio};
+
+    let full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let mut input = vec![b'a'; 70_000];
+    input.extend_from_slice(b"\n5f4dcc3b5aa765d61d8327deb882cf99\n");
+    let f = tempfile_named("full-stderr", std::str::from_utf8(&input).unwrap());
+    let out = StdCommand::new(assert_cmd::cargo::cargo_bin("hashid-rs"))
+        .arg("--file")
+        .arg(f.path())
+        .stdin(Stdio::null())
+        .stderr(full)
+        .output()
+        .unwrap();
+    f.close();
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("  MD5 "));
+}
