@@ -133,32 +133,16 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         )]);
     }
     if h.starts_with("pbkdf2_sha1$") {
-        return Some(vec![Candidate::new(
-            "Django PBKDF2-HMAC-SHA1",
-            Some(12001),
-            Some("django"),
-        )]);
+        return Some(vec![Candidate::new("Django PBKDF2-HMAC-SHA1", None, None)]);
     }
     if h.starts_with("bcrypt_sha256$") {
-        return Some(vec![Candidate::new(
-            "Django bcrypt-SHA256",
-            Some(3200),
-            Some("django"),
-        )]);
+        return Some(vec![Candidate::new("Django bcrypt-SHA256", None, None)]);
     }
     if h.starts_with("sha1$") && h.matches('$').count() == 2 {
-        return Some(vec![Candidate::new(
-            "Django salted SHA1",
-            Some(124),
-            Some("django"),
-        )]);
+        return Some(vec![Candidate::new("Django salted SHA1", Some(124), None)]);
     }
     if h.starts_with("md5$") && h.matches('$').count() == 2 {
-        return Some(vec![Candidate::new(
-            "Django salted MD5",
-            None,
-            Some("django"),
-        )]);
+        return Some(vec![Candidate::new("Django salted MD5", None, None)]);
     }
 
     // Cisco
@@ -424,6 +408,21 @@ mod tests {
     fn django_pbkdf2() {
         let c = identify("pbkdf2_sha256$260000$salt$hashvalue");
         assert_eq!(c[0].hashcat, Some(10000));
+    }
+
+    #[test]
+    fn django_other_schemes() {
+        // hashcat 12001 is Atlassian and 3200 is plain bcrypt; john's django
+        // format only takes pbkdf2_sha256.
+        let c = identify("pbkdf2_sha1$10000$salt$aGFzaA==");
+        assert_eq!((c[0].hashcat, c[0].john.as_deref()), (None, None));
+        let c =
+            identify("bcrypt_sha256$$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz0123");
+        assert_eq!((c[0].hashcat, c[0].john.as_deref()), (None, None));
+        let c = identify("sha1$salt$da39a3ee5e6b4b0d3255bfef95601890afd80709");
+        assert_eq!((c[0].hashcat, c[0].john.as_deref()), (Some(124), None));
+        let c = identify("md5$salt$5f4dcc3b5aa765d61d8327deb882cf99");
+        assert_eq!((c[0].hashcat, c[0].john.as_deref()), (None, None));
     }
 
     #[test]
