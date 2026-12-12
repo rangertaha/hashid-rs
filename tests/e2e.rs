@@ -109,3 +109,53 @@ fn argument_is_trimmed_like_file_lines() {
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(text.contains("\"hash\": \"7196759210defdc0\","), "{text}");
 }
+
+#[test]
+fn several_inputs_exact_text() {
+    let out = bin()
+        .write_stdin("xyz\n$1$saltsalt$hash\n")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "[1] xyz\n  no match\n\n\
+         [2] $1$saltsalt$hash\n  md5crypt $1$, MD5 (Unix)         [hashcat 500] [john md5crypt]\n\n"
+    );
+}
+
+#[test]
+fn json_several_inputs_and_escaping() {
+    let out = bin()
+        .arg("--json")
+        .write_stdin("a\"b\\c\n$9$x$y\n")
+        .output()
+        .unwrap();
+    let expected = r#"[
+  {
+    "hash": "a\"b\\c",
+    "candidates": []
+  },
+  {
+    "hash": "$9$x$y",
+    "candidates": [
+      {
+        "name": "Cisco IOS type 9 scrypt",
+        "hashcat": 9300,
+        "john": "scrypt"
+      }
+    ]
+  }
+]
+"#;
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
+}
+
+#[test]
+fn json_omits_missing_modes() {
+    let out = bin().args(["--json", "SGVsbG8gV29ybGQh"]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.contains("{\n        \"name\": \"Base64 encoding, not a hash\"\n      }"),
+        "{text}"
+    );
+}
