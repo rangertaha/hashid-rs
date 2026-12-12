@@ -1,7 +1,7 @@
 mod cli;
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, BufWriter, IsTerminal, Read, Write};
+use std::io::{self, BufWriter, IsTerminal, Read, Write};
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -52,26 +52,24 @@ fn collect_inputs(cli: &Cli) -> Result<Vec<String>> {
     }
     if let Some(path) = &cli.file {
         let f = File::open(path).with_context(|| format!("cannot open {path}"))?;
-        return Ok(read_lines(BufReader::new(f)));
+        return read_lines(f).with_context(|| format!("cannot read {path}"));
     }
     if io::stdin().is_terminal() {
         return Ok(Vec::new());
     }
-    let mut s = String::new();
-    io::stdin().read_to_string(&mut s)?;
-    Ok(s.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect())
+    read_lines(io::stdin().lock()).context("cannot read stdin")
 }
 
-fn read_lines<R: BufRead>(r: R) -> Vec<String> {
-    r.lines()
-        .map_while(Result::ok)
-        .map(|l| l.trim().to_string())
+/// Read one hash per line. Read errors are reported; a line that is not valid
+/// UTF-8 is decoded lossily so the lines after it are still processed.
+fn read_lines<R: Read>(mut r: R) -> io::Result<Vec<String>> {
+    let mut buf = Vec::new();
+    r.read_to_end(&mut buf)?;
+    Ok(buf
+        .split(|&b| b == b'\n')
+        .map(|l| String::from_utf8_lossy(l).trim().to_string())
         .filter(|l| !l.is_empty())
-        .collect()
+        .collect())
 }
 
 fn write_text<W: Write>(out: &mut W, reports: &[Report]) -> io::Result<()> {

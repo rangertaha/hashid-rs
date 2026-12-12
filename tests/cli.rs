@@ -105,3 +105,54 @@ fn closed_stdout_does_not_panic() {
     assert!(!stderr.contains("panicked"), "stderr: {stderr}");
     assert!(out.status.success(), "status: {:?}", out.status);
 }
+
+const BAD_UTF8: &[u8] =
+    b"5f4dcc3b5aa765d61d8327deb882cf99\n\xff\xfe\nda39a3ee5e6b4b0d3255bfef95601890afd80709\n";
+
+#[test]
+fn file_keeps_going_after_invalid_utf8_line() {
+    let mut p = std::env::temp_dir();
+    p.push(format!("hashid-rs-test-{}-badutf8.txt", std::process::id()));
+    std::fs::write(&p, BAD_UTF8).unwrap();
+    let out = cmd().arg("--file").arg(&p).output().unwrap();
+    let _ = std::fs::remove_file(&p);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("[1] 5f4dcc3b5aa765d61d8327deb882cf99"),
+        "{text}"
+    );
+    assert!(
+        text.contains("[3] da39a3ee5e6b4b0d3255bfef95601890afd80709"),
+        "{text}"
+    );
+}
+
+#[test]
+fn stdin_keeps_going_after_invalid_utf8_line() {
+    let out = cmd().write_stdin(BAD_UTF8).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("[1] 5f4dcc3b5aa765d61d8327deb882cf99"),
+        "{text}"
+    );
+    assert!(
+        text.contains("[3] da39a3ee5e6b4b0d3255bfef95601890afd80709"),
+        "{text}"
+    );
+}
+
+#[test]
+fn unreadable_file_is_an_error() {
+    cmd()
+        .arg("--file")
+        .arg(std::env::temp_dir())
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("cannot read"));
+}

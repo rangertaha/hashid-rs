@@ -9,6 +9,8 @@ All notable changes to this project are kept here. The format follows
 ### Fixed
 
 - No longer panics when stdout is closed early, e.g. when piped into `head`.
+- `--file` no longer stops silently at the first line that is not valid UTF-8, and stdin no longer rejects the whole input for one such line.
+- `--file` on a path that cannot be read (such as a directory) is now an error instead of empty output.
 
 ## [0.1.0] - 2026-12-12
 
