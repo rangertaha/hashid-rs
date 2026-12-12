@@ -13,6 +13,7 @@ All notable changes to this project are kept here. The format follows
 - `--file` on a path that cannot be read (such as a directory) is now an error instead of empty output.
 - Passing a hash argument together with `--file` is now a usage error; the file used to be ignored without a warning.
 - MySQL 4.1+ hashes with a leading `*` are recognized in lowercase hex too.
+- NetNTLMv1/v2 now require the response and challenge fields to be hex of the right length; any six colon-separated fields, such as an IPv6 address, used to match NetNTLMv2.
 
 ## [0.1.0] - 2026-12-12
 

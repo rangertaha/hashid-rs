@@ -224,23 +224,32 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         )]);
     }
 
-    // NetNTLM: user::domain:...:...:...  v1 ends in a 16-hex challenge,
-    // v2 ends in a longer blob.
+    // NetNTLM: user::domain:...  v1 is lm(48 hex):nt(48 hex):challenge(16 hex),
+    // v2 is challenge(16 hex):NTProofStr(32 hex):blob(hex).
     if h.contains("::") {
         let fields: Vec<&str> = h.split(':').collect();
         if fields.len() == 6 && fields[1].is_empty() {
-            if fields[5].len() == 16 {
+            let (a, b, c) = (fields[3], fields[4], fields[5]);
+            if a.len() == 48
+                && b.len() == 48
+                && c.len() == 16
+                && is_hex(a)
+                && is_hex(b)
+                && is_hex(c)
+            {
                 return Some(vec![Candidate::new(
                     "NetNTLMv1",
                     Some(5500),
                     Some("netntlm"),
                 )]);
             }
-            return Some(vec![Candidate::new(
-                "NetNTLMv2",
-                Some(5600),
-                Some("netntlmv2"),
-            )]);
+            if a.len() == 16 && b.len() == 32 && is_hex(a) && is_hex(b) && is_hex(c) {
+                return Some(vec![Candidate::new(
+                    "NetNTLMv2",
+                    Some(5600),
+                    Some("netntlmv2"),
+                )]);
+            }
         }
     }
 
@@ -459,6 +468,21 @@ mod tests {
             "admin::WORKGROUP:1122334455667788:1234567890abcdef1234567890abcdef:0101000000000000abcdef",
         );
         assert_eq!(c[0].name, "NetNTLMv2");
+    }
+
+    #[test]
+    fn netntlmv1_hashcat_example() {
+        let c = identify(
+            "::5V4T:ada06359242920a500000000000000000000000000000000:0556d5297b5daa70eaffde82ef99293a3f3bb59b7c9704ea:9c23f6c094853920",
+        );
+        assert_eq!(c[0].name, "NetNTLMv1");
+    }
+
+    #[test]
+    fn netntlm_needs_hex_fields() {
+        assert!(identify("fe80::1:2:3:4").is_empty());
+        assert!(identify("a::b:c:d:e").is_empty());
+        assert!(identify("user::dom:zz:yy:xx").is_empty());
     }
 
     #[test]
