@@ -343,7 +343,7 @@ fn by_length(h: &str) -> Vec<Candidate> {
             v.push(Candidate::new("RIPEMD-128", None, Some("ripemd-128")));
             v.push(Candidate::new("Haval-128", None, None));
             v.push(Candidate::new("Tiger-128", None, None));
-            v.push(Candidate::new("Snefru-128", None, None));
+            v.push(Candidate::new("Snefru-128", None, Some("snefru-128")));
             v.push(Candidate::new("double MD5", Some(2600), None));
         }
         40 => {
@@ -385,7 +385,7 @@ fn by_length(h: &str) -> Vec<Candidate> {
             v.push(Candidate::new("SHA-512/256", None, None));
             v.push(Candidate::new("BLAKE2s-256", None, None));
             v.push(Candidate::new("GOST R 34.11-94", Some(6900), Some("gost")));
-            v.push(Candidate::new("Snefru-256", None, None));
+            v.push(Candidate::new("Snefru-256", None, Some("snefru-256")));
         }
         96 => {
             v.push(Candidate::new("SHA-384", Some(10800), Some("raw-sha384")));
@@ -450,6 +450,18 @@ mod tests {
         assert_eq!(john(&h256, "Keccak-256").as_deref(), Some("raw-keccak-256"));
         assert_eq!(john(&h512, "SHA3-512").as_deref(), Some("raw-sha3"));
         assert_eq!(john(&h512, "Keccak-512").as_deref(), Some("raw-keccak"));
+    }
+
+    #[test]
+    fn snefru_john_formats() {
+        let john = |h: &str| {
+            identify(h)
+                .into_iter()
+                .find(|c| c.name.starts_with("Snefru"))
+                .and_then(|c| c.john)
+        };
+        assert_eq!(john(&"a".repeat(32)).as_deref(), Some("snefru-128"));
+        assert_eq!(john(&"a".repeat(64)).as_deref(), Some("snefru-256"));
     }
 
     #[test]
