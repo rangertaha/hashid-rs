@@ -177,27 +177,33 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         )]);
     }
 
-    // Kerberos
-    if h.starts_with("$krb5tgs$") {
-        return Some(vec![Candidate::new(
-            "Kerberos 5 TGS-REP",
-            Some(13100),
-            Some("krb5tgs"),
-        )]);
-    }
-    if h.starts_with("$krb5asrep$") {
-        return Some(vec![Candidate::new(
-            "Kerberos 5 AS-REP",
-            Some(18200),
-            Some("krb5asrep"),
-        )]);
-    }
-    if h.starts_with("$krb5pa$") {
-        return Some(vec![Candidate::new(
-            "Kerberos 5 AS-REQ Pre-Auth",
-            Some(7500),
-            Some("krb5pa-md5"),
-        )]);
+    // Kerberos: the hashcat mode (and for pre-auth the john format) depends on
+    // the encryption type after the prefix: 23 is RC4, 17/18 are AES128/256.
+    for (prefix, kind) in [
+        ("$krb5tgs$", "TGS-REP"),
+        ("$krb5asrep$", "AS-REP"),
+        ("$krb5pa$", "AS-REQ"),
+    ] {
+        if let Some(rest) = h.strip_prefix(prefix) {
+            let etype = rest.split('$').next().unwrap_or("");
+            let (hashcat, john) = match (kind, etype) {
+                ("TGS-REP", "23") => (Some(13100), Some("krb5tgs")),
+                ("TGS-REP", "17") => (Some(19600), None),
+                ("TGS-REP", "18") => (Some(19700), None),
+                ("AS-REP", "23") => (Some(18200), Some("krb5asrep")),
+                ("AS-REP", "17") => (Some(32100), Some("krb5asrep")),
+                ("AS-REP", "18") => (Some(32200), Some("krb5asrep")),
+                ("AS-REQ", "23") => (Some(7500), Some("krb5pa-md5")),
+                ("AS-REQ", "17") => (Some(19800), Some("krb5pa-sha1")),
+                ("AS-REQ", "18") => (Some(19900), Some("krb5pa-sha1")),
+                _ => (None, None),
+            };
+            let name = match etype {
+                "17" | "18" | "23" => format!("Kerberos 5 {kind}, etype {etype}"),
+                _ => format!("Kerberos 5 {kind}"),
+            };
+            return Some(vec![Candidate::new(&name, hashcat, john)]);
+        }
     }
 
     // JWT: three base64url segments separated by dots, header starts "eyJ"
@@ -430,6 +436,47 @@ mod tests {
     fn krb5tgs() {
         let c = identify("$krb5tgs$23$*user$realm$test*$abcdef$0123456789");
         assert_eq!(c[0].hashcat, Some(13100));
+    }
+
+    #[test]
+    fn kerberos_aes_etypes() {
+        let mode = |h: &str| {
+            let c = identify(h);
+            (c[0].hashcat, c[0].john.clone())
+        };
+        let s = |x: &str| Some(x.to_string());
+        assert_eq!(
+            mode("$krb5tgs$17$user$REALM$*spn*$aa$bb"),
+            (Some(19600), None)
+        );
+        assert_eq!(
+            mode("$krb5tgs$18$user$REALM$*spn*$aa$bb"),
+            (Some(19700), None)
+        );
+        assert_eq!(
+            mode("$krb5asrep$23$user@domain.com:aa$bb"),
+            (Some(18200), s("krb5asrep"))
+        );
+        assert_eq!(
+            mode("$krb5asrep$17$user$EXAMPLE.COM$aa$bb"),
+            (Some(32100), s("krb5asrep"))
+        );
+        assert_eq!(
+            mode("$krb5asrep$18$user$EXAMPLE.COM$aa$bb"),
+            (Some(32200), s("krb5asrep"))
+        );
+        assert_eq!(
+            mode("$krb5pa$23$user$realm$salt$aabb"),
+            (Some(7500), s("krb5pa-md5"))
+        );
+        assert_eq!(
+            mode("$krb5pa$17$user$REALM$$aabb"),
+            (Some(19800), s("krb5pa-sha1"))
+        );
+        assert_eq!(
+            mode("$krb5pa$18$user$REALM$$aabb"),
+            (Some(19900), s("krb5pa-sha1"))
+        );
     }
 
     #[test]

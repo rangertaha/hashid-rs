@@ -14,6 +14,7 @@ All notable changes to this project are kept here. The format follows
 - Passing a hash argument together with `--file` is now a usage error; the file used to be ignored without a warning.
 - MySQL 4.1+ hashes with a leading `*` are recognized in lowercase hex too.
 - NetNTLMv1/v2 now require the response and challenge fields to be hex of the right length; any six colon-separated fields, such as an IPv6 address, used to match NetNTLMv2.
+- Kerberos TGS-REP, AS-REP and pre-auth hashes with AES etypes 17/18 now report hashcat modes 19600/19700, 32100/32200 and 19800/19900 (john `krb5pa-sha1` for pre-auth) instead of the RC4 etype 23 modes.
 
 ## [0.1.0] - 2026-12-12
 
