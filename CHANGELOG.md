@@ -42,7 +42,7 @@ All notable changes to this project are kept here. The format follows
 - Plain words such as `password` and strings with `=` before the end are no longer flagged as Base64 encoding; the check now wants trailing-only padding and mixed-case letters.
 - A UTF-8 byte order mark at the start of `--file` or stdin input no longer makes the first hash fail to match.
 - A hash argument is trimmed of surrounding whitespace in the output, as file and stdin lines already were.
-- Run with no hash and no `--file` from a terminal, hashid-rs now reads hashes typed on stdin (ending with Ctrl-D) and says so on stderr; it used to exit without output.
+- Run with no hash and no `--file` from a terminal, hashid-rs now reads hashes typed on stdin (ending with Ctrl-D) and says so on stderr; it used to exit without output. Each typed hash is identified as soon as its line is entered, numbered like several inputs.
 - BLAKE2 hashes with the `$BLAKE2$` tag, the form hashcat modes 600/31000 and john `raw-blake2` take, are recognized as BLAKE2b-512, or BLAKE2s-256 and BLAKE2b-256.
 - Untagged 128-digit hex no longer names hashcat 600 for BLAKE2b-512; hashcat only loads it with the `$BLAKE2$` tag.
 - yescrypt (`$y$`, the default shadow hash on current Linux distributions) and scrypt in `$7$` crypt format are recognized; both used to give no match.

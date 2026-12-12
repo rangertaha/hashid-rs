@@ -1,5 +1,6 @@
 mod cli;
 
+use std::cell::RefCell;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, IsTerminal, Read, Write};
 
@@ -51,7 +52,10 @@ fn main() -> Result<()> {
     let tty = stdin.is_terminal();
     let (inputs, source) = collect_inputs(&cli, stdin.lock(), tty, &mut io::stderr())?;
     let mut out = BufWriter::new(io::stdout().lock());
-    let written = write_reports(&mut out, inputs, cli.json).and_then(|()| Ok(out.flush()?));
+    // Hashes typed at a terminal get their report before the next is typed.
+    let interactive = tty && cli.hash.is_none() && cli.file.is_none();
+    let written =
+        write_reports(&mut out, inputs, cli.json, interactive).and_then(|()| Ok(out.flush()?));
     match written {
         Ok(()) => Ok(()),
         Err(Failure::Read(e)) => {
@@ -78,26 +82,32 @@ fn write_stdout(bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Identify and write each input as it is read, so memory use does not grow
-/// with the size of the input.
+/// with the size of the input. When `interactive` (hashes typed at a
+/// terminal), each report is flushed before the next line is read.
 fn write_reports<W: Write>(
     out: &mut W,
     inputs: impl Iterator<Item = Input>,
     json: bool,
+    interactive: bool,
 ) -> Result<(), Failure> {
     let mut inputs = inputs.map(|r| r.map_err(Failure::Read));
     // Read ahead before writing anything, so an input that cannot be read at
     // all leaves stdout empty. Text output numbers its reports only when
-    // there is more than one input, known once a second line is read.
+    // there is more than one input, known once a second line is read; typed
+    // input can't wait for the next line, so it is always numbered.
     let first = inputs.next().transpose()?;
     let second = match first {
-        Some(_) if !json => inputs.next().transpose()?,
+        Some(_) if !json && !interactive => inputs.next().transpose()?,
         _ => None,
     };
-    let many = second.is_some();
+    let many = interactive || second.is_some();
     let all = first.into_iter().chain(second).map(Ok).chain(inputs);
     if json {
         use serde::ser::{SerializeSeq, Serializer};
-        let mut ser = serde_json::Serializer::pretty(&mut *out);
+        // Shared with the serializer so that it can be flushed between
+        // elements; the two never borrow it at the same time.
+        let out = RefCell::new(out);
+        let mut ser = serde_json::Serializer::pretty(SharedWriter(&out));
         let mut seq = ser.serialize_seq(None).map_err(io::Error::from)?;
         for hash in all {
             let hash = hash?;
@@ -106,16 +116,39 @@ fn write_reports<W: Write>(
                 candidates: identify(&hash),
             };
             seq.serialize_element(&report).map_err(io::Error::from)?;
+            if interactive {
+                out.borrow_mut().flush()?;
+            }
         }
         seq.end().map_err(io::Error::from)?;
-        writeln!(out)?;
+        writeln!(out.borrow_mut())?;
         return Ok(());
     }
     for (i, hash) in all.enumerate() {
         let hash = hash?;
         write_text(out, &hash, &identify(&hash), many.then_some(i + 1))?;
+        if interactive {
+            out.flush()?;
+        }
     }
     Ok(())
+}
+
+/// A writer that is borrowed only for the length of each call.
+struct SharedWriter<'a, 'b, W>(&'a RefCell<&'b mut W>);
+
+impl<W: Write> Write for SharedWriter<'_, '_, W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().write(buf)
+    }
+
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+        self.0.borrow_mut().write_all(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.borrow_mut().flush()
+    }
 }
 
 /// Inputs from the hash argument, `--file`, or else `stdin`, with a name for
@@ -359,7 +392,7 @@ mod tests {
 
     fn render(inputs: Vec<Input>, json: bool) -> (String, Option<Failure>) {
         let mut out = Vec::new();
-        let r = write_reports(&mut out, inputs.into_iter(), json).err();
+        let r = write_reports(&mut out, inputs.into_iter(), json, false).err();
         (String::from_utf8(out).unwrap(), r)
     }
 
@@ -422,7 +455,12 @@ mod tests {
         for json in [false, true] {
             // A zero-length buffer accepts nothing, like a full disk.
             let mut full: &mut [u8] = &mut [];
-            let r = write_reports(&mut full, vec![Ok(MD5.to_string())].into_iter(), json);
+            let r = write_reports(
+                &mut full,
+                vec![Ok(MD5.to_string())].into_iter(),
+                json,
+                false,
+            );
             match r {
                 Err(Failure::Write(e)) => assert_eq!(e.kind(), io::ErrorKind::WriteZero),
                 _ => panic!("json={json}: expected a write error"),
@@ -466,5 +504,69 @@ mod tests {
             .collect();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].len(), MAX_LINE - 3);
+    }
+
+    /// Output that records what has been flushed so far.
+    #[derive(Clone, Default)]
+    struct Flushed {
+        pending: std::rc::Rc<std::cell::RefCell<Vec<u8>>>,
+        flushed: std::rc::Rc<std::cell::RefCell<Vec<u8>>>,
+    }
+
+    impl Write for Flushed {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.pending.borrow_mut().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            let mut pending = self.pending.borrow_mut();
+            self.flushed.borrow_mut().append(&mut pending);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn interactive_reports_are_flushed_before_the_next_line_is_read() {
+        for json in [false, true] {
+            let out = Flushed::default();
+            let seen = out.clone();
+            let mut asked = 0;
+            // Like a terminal: the next line is only typed after the report
+            // for the previous one has been shown.
+            let typed = std::iter::from_fn(|| {
+                asked += 1;
+                let shown = String::from_utf8(seen.flushed.borrow().clone()).unwrap();
+                match asked {
+                    1 => Some(Ok(MD5.to_string())),
+                    2 => {
+                        assert!(shown.contains("MD5"), "json={json}: {shown:?}");
+                        Some(Ok("xyz".to_string()))
+                    }
+                    _ => {
+                        assert!(shown.contains("xyz"), "json={json}: {shown:?}");
+                        None
+                    }
+                }
+            });
+            let mut w = out.clone();
+            assert!(write_reports(&mut w, typed, json, true).is_ok());
+            w.flush().unwrap();
+            let shown = String::from_utf8(out.flushed.borrow().clone()).unwrap();
+            if json {
+                let v: serde_json::Value = serde_json::from_str(&shown).unwrap();
+                assert_eq!(v.as_array().unwrap().len(), 2);
+            } else {
+                assert!(shown.starts_with(&format!("[1] {MD5}\n  MD5 ")), "{shown}");
+                assert!(shown.ends_with("[2] xyz\n  no match\n\n"), "{shown}");
+            }
+        }
+    }
+
+    #[test]
+    fn interactive_single_hash_is_numbered() {
+        let (mut out, one) = (Vec::new(), vec![Ok(MD5.to_string())]);
+        assert!(write_reports(&mut out, one.into_iter(), false, true).is_ok());
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.starts_with(&format!("[1] {MD5}\n")), "{out}");
     }
 }
