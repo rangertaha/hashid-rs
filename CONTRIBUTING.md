@@ -19,6 +19,13 @@ cargo test
 cargo run -- 5f4dcc3b5aa765d61d8327deb882cf99
 ```
 
+The differential tests against hashcat and the original hashid are opt-in and
+skip themselves when the tools are not installed:
+
+```bash
+cargo test -- --ignored
+```
+
 ## Code style
 
 Run these before opening a pull request:
