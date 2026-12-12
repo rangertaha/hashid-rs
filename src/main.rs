@@ -275,4 +275,98 @@ mod tests {
         assert_eq!(got, ["x"]);
         assert!(hint.is_empty());
     }
+
+    const MD5: &str = "5f4dcc3b5aa765d61d8327deb882cf99";
+
+    fn broken() -> io::Error {
+        io::Error::other("disk gone")
+    }
+
+    /// Yields its bytes, then fails every read.
+    struct FailAfter(&'static [u8]);
+
+    impl Read for FailAfter {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.0.is_empty() {
+                return Err(broken());
+            }
+            let n = self.0.len().min(buf.len());
+            buf[..n].copy_from_slice(&self.0[..n]);
+            self.0 = &self.0[n..];
+            Ok(n)
+        }
+    }
+
+    fn render(inputs: Vec<Input>, json: bool) -> (String, Option<Failure>) {
+        let mut out = Vec::new();
+        let r = write_reports(&mut out, inputs.into_iter(), json).err();
+        (String::from_utf8(out).unwrap(), r)
+    }
+
+    #[test]
+    fn lines_stop_after_a_read_error() {
+        let mut lines = Lines::new(FailAfter(b"abc\n\n  def  \nghi"));
+        assert_eq!(lines.next().unwrap().unwrap(), "abc");
+        assert_eq!(lines.next().unwrap().unwrap(), "def");
+        // The unterminated last line is lost with the failed read.
+        assert_eq!(lines.next().unwrap().unwrap_err().to_string(), "disk gone");
+        assert!(lines.next().is_none());
+    }
+
+    #[test]
+    fn lines_strip_only_a_leading_bom() {
+        let got: Vec<String> = Lines::new(&b"\xef\xbb\xbfa\n\xef\xbb\xbfb\n"[..])
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(got, ["a", "\u{feff}b"]);
+    }
+
+    #[test]
+    fn read_error_on_the_second_line_writes_nothing_in_text() {
+        let (out, err) = render(vec![Ok(MD5.into()), Err(broken())], false);
+        assert_eq!(out, "");
+        assert!(matches!(err, Some(Failure::Read(_))));
+    }
+
+    #[test]
+    fn read_error_later_keeps_earlier_text_reports() {
+        let (out, err) = render(vec![Ok(MD5.into()), Ok("xyz".into()), Err(broken())], false);
+        assert!(out.starts_with(&format!("[1] {MD5}\n  MD5 ")), "{out}");
+        assert!(out.ends_with("[2] xyz\n  no match\n\n"), "{out}");
+        assert!(matches!(err, Some(Failure::Read(_))));
+    }
+
+    #[test]
+    fn read_error_in_json_stops_after_the_reports_so_far() {
+        let (out, err) = render(vec![Ok(MD5.into()), Err(broken())], true);
+        assert!(
+            out.starts_with(&format!("[\n  {{\n    \"hash\": \"{MD5}\"")),
+            "{out}"
+        );
+        assert!(!out.ends_with("]\n"), "{out}");
+        assert!(matches!(err, Some(Failure::Read(_))));
+        let (out, err) = render(vec![Err(broken())], true);
+        assert_eq!(out, "");
+        assert!(matches!(err, Some(Failure::Read(_))));
+    }
+
+    #[test]
+    fn json_without_inputs_is_an_empty_array() {
+        let (out, err) = render(Vec::new(), true);
+        assert_eq!(out, "[]\n");
+        assert!(err.is_none());
+    }
+
+    #[test]
+    fn write_errors_are_reported_as_such() {
+        for json in [false, true] {
+            // A zero-length buffer accepts nothing, like a full disk.
+            let mut full: &mut [u8] = &mut [];
+            let r = write_reports(&mut full, vec![Ok(MD5.to_string())].into_iter(), json);
+            match r {
+                Err(Failure::Write(e)) => assert_eq!(e.kind(), io::ErrorKind::WriteZero),
+                _ => panic!("json={json}: expected a write error"),
+            }
+        }
+    }
 }
