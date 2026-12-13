@@ -72,7 +72,7 @@ mod generated {
     use proptest::prelude::*;
 
     // hex length, our top type, the name the original prints for it
-    const LENGTHS: [(usize, &str, &str); 9] = [
+    const LENGTHS: [(usize, &str, &str); 10] = [
         (8, "CRC32", "CRC-32"),
         (16, "MySQL323 (pre-4.1)", "MySQL323"),
         (32, "MD5", "MD5"),
@@ -80,6 +80,7 @@ mod generated {
         (48, "Tiger-192", "Tiger-192"),
         (56, "SHA-224", "SHA-224"),
         (64, "SHA-256", "SHA-256"),
+        (80, "RIPEMD-320", "RIPEMD-320"),
         (96, "SHA-384", "SHA-384"),
         (128, "SHA-512", "SHA-512"),
     ];
