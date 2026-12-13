@@ -1170,6 +1170,8 @@ mod tests {
         assert!(identify("65c1f848fe38cce6:426095040031805").is_empty());
         assert!(identify("65c1f848fe38cce6:426095040031805g").is_empty());
         assert!(identify("65c1f848fe38cce:64260950400318054").is_empty());
+        // Equal halves of a length no hashcat mode pairs.
+        assert!(identify("65c1f848fe38:426095040031").is_empty());
     }
 
     fn top(h: &str) -> (String, Option<u32>, Option<String>, usize) {
@@ -1324,6 +1326,36 @@ mod tests {
         assert!(identify("0x010045083578BF13A6E30CA29C40E540813772754D54A5FFD32").is_empty());
         assert!(identify("0x020045083578BF13A6E30CA29C40E540813772754D54A5FFD325").is_empty());
         assert!(identify("0x010045083578BF13A6E30CA29C40E540813772754D54A5FFD32Z").is_empty());
+    }
+
+    #[test]
+    fn candidate_names_fit_the_text_column() {
+        // The text output pads names to 32 columns; a longer one would push
+        // its hashcat and john columns out of line.
+        let samples = [
+            "{SSHA512}Bz8w5q6qEtB1Nnc8b1jfTvTXVTwohWag33oghQGOtLChnkZTw/cuJaHQlLJEI3AWKZGCRyLA6Phujdxo+is7AjA2MDcyNjY1Mg==",
+            "{PKCS5S2}NTczNTY0NDY2NjQyNzU1Mx8gGiRGobaZYwumctGHbn2ZOHB8LkwzH+Z1gkWfy1zD",
+            "$DCC2$10240#6848#e2829c8af2232fa53797e2f0e35e4626",
+            "$pbkdf2-sha256$29000$x9h7j/Ge8x6DMEao1VqrdQ$kra3R1wEnY8mPdDWOpTqOTINaAmZvRMcYd8u5OBQP9A",
+            "0x010045083578BF13A6E30CA29C40E540813772754D54A5FFD325",
+            "65c1f848fe38cce6:4260950400318054",
+            "*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19",
+            "$krb5asrep$23$user@domain.com:aa$bb",
+            "$2$05$MBCzKhG1KhezLh.0LRa0Kuw12nLJtpHy6DIaU.JAnqJUDYspHC.Ou",
+            "SGVsbG8gV29ybGQh",
+        ];
+        let hex = [8, 16, 32, 40, 48, 56, 64, 80, 96, 128].map(|n| "0f".repeat(n / 2));
+        for h in samples
+            .iter()
+            .copied()
+            .chain(hex.iter().map(String::as_str))
+        {
+            let c = identify(h);
+            assert!(!c.is_empty(), "{h}");
+            for c in c {
+                assert!(c.name.len() <= 32, "{}", c.name);
+            }
+        }
     }
 
     #[test]

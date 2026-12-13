@@ -159,3 +159,19 @@ fn json_omits_missing_modes() {
         "{text}"
     );
 }
+
+#[test]
+fn dcc2_and_descrypt_exact_lines() {
+    let out = bin()
+        .write_stdin("$DCC2$10240#6848#e2829c8af2232fa53797e2f0e35e4626\n24leDr0hHfb3A\n")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "[1] $DCC2$10240#6848#e2829c8af2232fa53797e2f0e35e4626\n  \
+         Domain Cached Credentials 2      [hashcat 2100] [john mscash2]\n\n\
+         [2] 24leDr0hHfb3A\n  \
+         descrypt, DES (Unix)             [hashcat 1500] [john descrypt]\n\n"
+    );
+}
