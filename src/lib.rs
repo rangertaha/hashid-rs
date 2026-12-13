@@ -72,6 +72,36 @@ fn bcrypt_prefix(h: &str) -> Option<&'static str> {
     ok.then_some(prefix)
 }
 
+/// Decode unpadded base64url, as JWT segments are written.
+fn base64url_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for b in s.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// The `alg` named in a JWT header segment, if it decodes to a JSON object.
+fn jwt_alg(header: &str) -> Option<String> {
+    let json: serde_json::Value = serde_json::from_slice(&base64url_decode(header)?).ok()?;
+    Some(json.get("alg")?.as_str()?.to_string())
+}
+
 /// Return ranked candidate hash types for a single input string.
 pub fn identify(input: &str) -> Vec<Candidate> {
     let h = input.trim();
@@ -260,9 +290,17 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         let parts: Vec<&str> = h.split('.').collect();
         if parts.len() == 3 && parts.iter().all(|p| looks_base64url(p) && !p.is_empty()) {
             if parts[1].starts_with("ey") {
+                // hashcat 16500 cracks HMAC-signed tokens and loads one only
+                // when the signature is the length of an HS256/384/512 MAC.
+                let hmac = match jwt_alg(parts[0]).as_deref() {
+                    Some("HS256") => parts[2].len() == 43,
+                    Some("HS384") => parts[2].len() == 64,
+                    Some("HS512") => parts[2].len() == 86,
+                    _ => false,
+                };
                 return Some(vec![Candidate::new(
                     "JWT (JSON Web Token)",
-                    Some(16500),
+                    hmac.then_some(16500),
                     None,
                 )]);
             }
@@ -748,6 +786,33 @@ mod tests {
     fn jwt() {
         let c = identify("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.abcDEF123_-");
         assert_eq!(c[0].name, "JWT (JSON Web Token)");
+    }
+
+    #[test]
+    fn jwt_names_hashcat_only_for_hmac_signatures() {
+        // hashcat 16500 cracks HS256/384/512 and loads a JWT only when its
+        // signature is the length of one of those MACs.
+        let p = "eyJzdWIiOiIxMjM0NTY3ODkwIn0";
+        let hs256 = format!(
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.{p}.Rq8IxqeX7eA6GgYxlcHdPFVRNFFZc5rEI3MQTZZbK3I"
+        );
+        assert_eq!(identify(&hs256)[0].hashcat, Some(16500));
+        // RS256: a 256-byte RSA signature, which hashcat rejects.
+        let rs256 = format!("eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.{p}.{}", "A".repeat(342));
+        let c = identify(&rs256);
+        assert_eq!(c.len(), 1);
+        assert_eq!(
+            (c[0].name.as_str(), c[0].hashcat),
+            ("JWT (JSON Web Token)", None)
+        );
+        // ES256 has an 86-character signature like HS512, but is not an HMAC.
+        let es256 = format!("eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.{p}.{}", "A".repeat(86));
+        assert_eq!(identify(&es256)[0].hashcat, None);
+        // HS256 with a signature of the wrong length.
+        let short = format!("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.{p}.abcDEF123_-");
+        assert_eq!(identify(&short)[0].hashcat, None);
+        // A header that is not base64url JSON.
+        assert_eq!(identify(&format!("eyJhbGciOi.{p}.abc"))[0].hashcat, None);
     }
 
     #[test]

@@ -52,6 +52,7 @@ All notable changes to this project are kept here. The format follows
 - CRC32 in hashcat's `checksum:seed` form (mode 11500, shared with CRC32C and MurmurHash) is recognized; it used to give no match.
 - A bare 8-digit hex CRC32 no longer names hashcat 11500, which only loads the `checksum:seed` form.
 - Flask session cookies (JSON payload, timestamp, signature) are reported as such (hashcat 29100) instead of as a JWT.
+- JWTs signed with RSA or ECDSA (RS256, ES256 and the like) no longer name hashcat 16500, which only loads HMAC-signed tokens (HS256/384/512) with a signature of the matching length.
 - `cargo install` no longer writes the man page and completions into the crate source directory; they are generated from the built binary at packaging time instead of by a build script.
 
 [Unreleased]: https://github.com/rangertaha/hashid-rs/compare/v0.1.0...HEAD
