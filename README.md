@@ -64,7 +64,7 @@ $ hashid-rs 5f4dcc3b5aa765d61d8327deb882cf99
   LM                               [hashcat 3000] [john lm]
   MD2                              [hashcat -] [john md2]
   RIPEMD-128                       [hashcat -] [john ripemd-128]
-  Haval-128                        [hashcat -] [john -]
+  Haval-128                        [hashcat -] [john haval-128-4]
   Tiger-128                        [hashcat -] [john -]
   Snefru-128                       [hashcat -] [john snefru-128]
   double MD5                       [hashcat 2600] [john -]

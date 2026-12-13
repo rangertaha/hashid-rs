@@ -52,6 +52,7 @@ All notable changes to this project are kept here. The format follows
 - scrypt in hashcat's `SCRYPT:` form no longer names john `scrypt`, and passlib's `$scrypt$` form no longer names hashcat 8900 or john `scrypt`; neither tool reads those forms.
 - Argon2id no longer names john `argon2`, which only takes Argon2d and Argon2i.
 - Snefru-128 and Snefru-256 name the john formats `snefru-128` and `snefru-256`.
+- Haval-128 names the john format `haval-128-4`, which loads bare 32-digit hex.
 - CRC32 in hashcat's `checksum:seed` form (mode 11500, shared with CRC32C and MurmurHash) is recognized; it used to give no match.
 - hashcat's 16-digit `checksum:seed` and `ciphertext:plaintext` pairs (CRC64Jones 28000, MurmurHash64A 34200, DES 14000, 3DES 14100) are recognized, and Skip32 (14900) is listed with the 8-digit form; they used to give no match.
 - A bare 8-digit hex CRC32 no longer names hashcat 11500, which only loads the `checksum:seed` form.

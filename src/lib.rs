@@ -443,7 +443,7 @@ fn by_length(h: &str) -> Vec<Candidate> {
             v.push(Candidate::new("LM", Some(3000), Some("lm")));
             v.push(Candidate::new("MD2", None, Some("md2")));
             v.push(Candidate::new("RIPEMD-128", None, Some("ripemd-128")));
-            v.push(Candidate::new("Haval-128", None, None));
+            v.push(Candidate::new("Haval-128", None, Some("haval-128-4")));
             v.push(Candidate::new("Tiger-128", None, None));
             v.push(Candidate::new("Snefru-128", None, Some("snefru-128")));
             v.push(Candidate::new("double MD5", Some(2600), None));
@@ -1067,6 +1067,14 @@ mod tests {
         let c = identify("4f6938531f0bc8991f62da7bbd6f7de3fad44562b8c6c4ebf146d5b4e46f7c17");
         let h = c.iter().find(|c| c.name == "Haval-256").expect("Haval-256");
         assert_eq!((h.hashcat, h.john.as_deref()), (None, Some("haval-256-3")));
+    }
+
+    #[test]
+    fn haval128_names_the_john_format() {
+        // john's haval-128-4 loads bare 32-digit hex, like haval-256-3 at 64.
+        let c = identify("ee6bbf4d6a46a679b3a856c88538bb98");
+        let h = c.iter().find(|c| c.name == "Haval-128").expect("Haval-128");
+        assert_eq!((h.hashcat, h.john.as_deref()), (None, Some("haval-128-4")));
     }
 
     #[test]
