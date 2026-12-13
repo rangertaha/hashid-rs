@@ -469,6 +469,7 @@ fn by_length(h: &str) -> Vec<Candidate> {
                 Some("raw-keccak-256"),
             ));
             v.push(Candidate::new("RIPEMD-256", None, None));
+            v.push(Candidate::new("Haval-256", None, Some("haval-256-3")));
             v.push(Candidate::new("SHA-512/256", None, None));
             v.push(Candidate::new("BLAKE2s-256", None, None));
             v.push(Candidate::new("GOST R 34.11-94", Some(6900), Some("gost")));
@@ -952,6 +953,14 @@ mod tests {
     }
 
     #[test]
+    fn haval256_listed_for_64_hex() {
+        // Every other Haval size is listed; john's haval-256-3 loads bare hex.
+        let c = identify("4f6938531f0bc8991f62da7bbd6f7de3fad44562b8c6c4ebf146d5b4e46f7c17");
+        let h = c.iter().find(|c| c.name == "Haval-256").expect("Haval-256");
+        assert_eq!((h.hashcat, h.john.as_deref()), (None, Some("haval-256-3")));
+    }
+
+    #[test]
     fn ripemd320_by_length() {
         let c = identify(
             "8339009b816d4e4c2a6be3c6e1daac6aca69a7670ecdc583adfca0db17cc8f08ce35d6c759b038ab",
@@ -1055,7 +1064,7 @@ mod tests {
             (40, "SHA1", Some(100), Some("raw-sha1"), 6),
             (48, "Tiger-192", None, Some("tiger"), 3),
             (56, "SHA-224", Some(1300), Some("raw-sha224"), 4),
-            (64, "SHA-256", Some(1400), Some("raw-sha256"), 8),
+            (64, "SHA-256", Some(1400), Some("raw-sha256"), 9),
             (80, "RIPEMD-320", Some(33600), None, 1),
             (96, "SHA-384", Some(10800), Some("raw-sha384"), 3),
             (128, "SHA-512", Some(1700), Some("raw-sha512"), 5),
