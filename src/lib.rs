@@ -489,6 +489,8 @@ fn by_length(h: &str) -> Vec<Candidate> {
             v.push(Candidate::new("BLAKE2s-256", None, None));
             v.push(Candidate::new("GOST R 34.11-94", Some(6900), Some("gost")));
             v.push(Candidate::new("Snefru-256", None, Some("snefru-256")));
+            v.push(Candidate::new("Streebog-256", Some(11700), None));
+            v.push(Candidate::new("SM3", Some(31100), None));
         }
         80 => {
             v.push(Candidate::new("RIPEMD-320", Some(33600), None));
@@ -509,6 +511,7 @@ fn by_length(h: &str) -> Vec<Candidate> {
             v.push(Candidate::new("Whirlpool", Some(6100), Some("whirlpool")));
             // hashcat 600 needs the `$BLAKE2$` tag handled above.
             v.push(Candidate::new("BLAKE2b-512", None, Some("raw-blake2")));
+            v.push(Candidate::new("Streebog-512", Some(11800), None));
         }
         _ => {}
     }
@@ -1078,6 +1081,25 @@ mod tests {
     }
 
     #[test]
+    fn sm3_and_streebog_listed_with_their_hashcat_modes() {
+        // hashcat loads bare hex for SM3 (31100) and Streebog-256/512
+        // (11700/11800).
+        let mode = |h: &str, name: &str| {
+            identify(h)
+                .into_iter()
+                .find(|c| c.name == name)
+                .map(|c| (c.hashcat, c.john))
+        };
+        let h64 = "51227e48ea74827b77fc142c3ec21d25cc42c794e6ac422825cd47ad4ac7913d";
+        assert_eq!(mode(h64, "SM3"), Some((Some(31100), None)));
+        assert_eq!(mode(h64, "Streebog-256"), Some((Some(11700), None)));
+        assert_eq!(
+            mode(&"0f".repeat(64), "Streebog-512"),
+            Some((Some(11800), None))
+        );
+    }
+
+    #[test]
     fn ripemd320_by_length() {
         let c = identify(
             "8339009b816d4e4c2a6be3c6e1daac6aca69a7670ecdc583adfca0db17cc8f08ce35d6c759b038ab",
@@ -1181,10 +1203,10 @@ mod tests {
             (40, "SHA1", Some(100), Some("raw-sha1"), 6),
             (48, "Tiger-192", None, Some("tiger"), 3),
             (56, "SHA-224", Some(1300), Some("raw-sha224"), 4),
-            (64, "SHA-256", Some(1400), Some("raw-sha256"), 9),
+            (64, "SHA-256", Some(1400), Some("raw-sha256"), 11),
             (80, "RIPEMD-320", Some(33600), None, 1),
             (96, "SHA-384", Some(10800), Some("raw-sha384"), 3),
-            (128, "SHA-512", Some(1700), Some("raw-sha512"), 5),
+            (128, "SHA-512", Some(1700), Some("raw-sha512"), 6),
         ];
         for (len, name, hashcat, john, count) in table {
             let c = identify(&"0f".repeat(len / 2));
