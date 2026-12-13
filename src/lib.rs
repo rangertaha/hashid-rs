@@ -826,6 +826,43 @@ mod tests {
     }
 
     #[test]
+    fn base64url_decodes_the_url_safe_alphabet_only() {
+        assert_eq!(base64url_decode("-_8").as_deref(), Some(&[0xfb, 0xff][..]));
+        assert_eq!(base64url_decode("SGk").as_deref(), Some(&b"Hi"[..]));
+        assert_eq!(base64url_decode("").as_deref(), Some(&[][..]));
+        assert_eq!(base64url_decode("+/8"), None);
+        assert_eq!(base64url_decode("SGk="), None);
+    }
+
+    #[test]
+    fn jwt_alg_needs_a_json_object_with_a_string_alg() {
+        let enc = |json: &str| {
+            let mut s = String::new();
+            for chunk in json.as_bytes().chunks(3) {
+                let n = chunk.iter().fold(0u32, |a, &b| a << 8 | u32::from(b))
+                    << (8 * (3 - chunk.len()));
+                for i in 0..=chunk.len() {
+                    let v = (n >> (18 - 6 * i)) & 63;
+                    s.push(
+                        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                            [v as usize] as char,
+                    );
+                }
+            }
+            s
+        };
+        assert_eq!(
+            jwt_alg(&enc(r#"{"alg":"HS256"}"#)).as_deref(),
+            Some("HS256")
+        );
+        assert_eq!(jwt_alg(&enc(r#"{"alg":256}"#)), None);
+        assert_eq!(jwt_alg(&enc(r#"{"typ":"JWT"}"#)), None);
+        assert_eq!(jwt_alg(&enc("not json")), None);
+        // A padded header is not a JWT segment.
+        assert_eq!(jwt_alg("eyJhbGciOiJIUzI1NiJ9=="), None);
+    }
+
+    #[test]
     fn hmac_jwt_names_the_john_hmac_format() {
         // john's HMAC-SHA* formats load a JWT as it is.
         let p = "eyJzdWIiOiIxMjM0NTY3ODkwIn0";

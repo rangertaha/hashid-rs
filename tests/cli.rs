@@ -500,3 +500,49 @@ fn overlong_line_warning_survives_a_full_stderr() {
     assert_eq!(out.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("  MD5 "));
 }
+
+#[test]
+fn jwt_tool_names_follow_the_signing_algorithm() {
+    let payload = "eyJzdWIiOiIxMjM0NTY3ODkwIn0";
+    let hs256 = format!(
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.{payload}.Rq8IxqeX7eA6GgYxlcHdPFVRNFFZc5rEI3MQTZZbK3I"
+    );
+    let rs256 = format!(
+        "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.{payload}.{}",
+        "A".repeat(342)
+    );
+    let out = cmd()
+        .arg("--json")
+        .write_stdin(format!("{hs256}\n{rs256}\n"))
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(
+        v[0]["candidates"],
+        serde_json::json!([
+            {"name": "JWT (JSON Web Token)", "hashcat": 16500, "john": "hmac-sha256"}
+        ])
+    );
+    // Without a tool that takes it, the keys are left out rather than null.
+    assert_eq!(
+        v[1]["candidates"],
+        serde_json::json!([{"name": "JWT (JSON Web Token)"}])
+    );
+    cmd()
+        .arg(&rs256)
+        .assert()
+        .success()
+        .stdout("  JWT (JSON Web Token)             [hashcat -] [john -]\n");
+}
+
+#[test]
+fn ripemd320_text_output() {
+    cmd()
+        .arg("8339009b816d4e4c2a6be3c6e1daac6aca69a7670ecdc583adfca0db17cc8f08ce35d6c759b038ab")
+        .assert()
+        .success()
+        .stdout("  RIPEMD-320                       [hashcat 33600] [john -]\n");
+}
