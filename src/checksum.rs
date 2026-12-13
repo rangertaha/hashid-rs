@@ -322,6 +322,18 @@ mod tests {
         ] {
             assert!(identify_checksum(line).is_none(), "{line}");
         }
+        // NetNTLMv1 with a user name that makes it look like a GNU line:
+        // a hash on its own, so it stays whole.
+        let user = format!("{MD5}  bob");
+        let netntlm = format!(
+            "{user}::DOM:{}:{}:{}",
+            "a".repeat(48),
+            "b".repeat(48),
+            "c".repeat(16)
+        );
+        assert!(parse_checksum(&netntlm).is_some());
+        assert_eq!(identify(&netntlm)[0].name, "NetNTLMv1");
+        assert!(identify_checksum(&netntlm).is_none());
         // Checksum lines whose digest matches nothing.
         for line in ["abc  file", "8c  -", "FOO (x) = abc", "\\abc *a\\nb"] {
             assert!(identify_checksum(line).is_none(), "{line}");
