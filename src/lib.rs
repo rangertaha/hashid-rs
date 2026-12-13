@@ -336,19 +336,34 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
     }
 
     // hashcat's checksum:seed form, 8 hex each, shared by its CRC32 (11500),
-    // CRC32C and 32-bit MurmurHash modes.
+    // CRC32C and 32-bit MurmurHash modes and Skip32 (ciphertext:plaintext).
+    // At 16 hex each it is DES and 3DES ciphertext:plaintext, CRC64Jones and
+    // MurmurHash64A checksum:seed.
     if let Some((sum, seed)) = h.split_once(':')
-        && sum.len() == 8
-        && seed.len() == 8
+        && sum.len() == seed.len()
         && is_hex(sum)
         && is_hex(seed)
     {
-        return Some(vec![
-            Candidate::new("CRC32", Some(11500), None),
-            Candidate::new("CRC32C", Some(27900), None),
-            Candidate::new("MurmurHash3", Some(27800), None),
-            Candidate::new("MurmurHash", Some(25700), None),
-        ]);
+        match sum.len() {
+            8 => {
+                return Some(vec![
+                    Candidate::new("CRC32", Some(11500), None),
+                    Candidate::new("CRC32C", Some(27900), None),
+                    Candidate::new("MurmurHash3", Some(27800), None),
+                    Candidate::new("MurmurHash", Some(25700), None),
+                    Candidate::new("Skip32", Some(14900), None),
+                ]);
+            }
+            16 => {
+                return Some(vec![
+                    Candidate::new("DES (ciphertext:plaintext)", Some(14000), None),
+                    Candidate::new("3DES (ciphertext:plaintext)", Some(14100), None),
+                    Candidate::new("CRC64Jones", Some(28000), None),
+                    Candidate::new("MurmurHash64A", Some(34200), None),
+                ]);
+            }
+            _ => {}
+        }
     }
 
     // MySQL 4.1+ (SHA1 of SHA1), printed with a leading '*'. john loads it as
@@ -946,9 +961,46 @@ mod tests {
         let c = identify("c762de4a:00000000");
         assert_eq!((c[0].name.as_str(), c[0].hashcat), ("CRC32", Some(11500)));
         let modes: Vec<_> = c.iter().map(|c| c.hashcat).collect();
-        assert_eq!(modes, [Some(11500), Some(27900), Some(27800), Some(25700)]);
+        assert_eq!(
+            modes,
+            [
+                Some(11500),
+                Some(27900),
+                Some(27800),
+                Some(25700),
+                Some(14900)
+            ]
+        );
         assert!(identify("c762de4a:0000000g").is_empty());
         assert!(identify("c762de4a:000000").is_empty());
+    }
+
+    #[test]
+    fn skip32_shares_the_8_hex_checksum_seed_form() {
+        let c = identify("7090b6b9:04223875");
+        assert_eq!(
+            c.last().map(|c| (c.name.as_str(), c.hashcat)),
+            Some(("Skip32", Some(14900)))
+        );
+    }
+
+    #[test]
+    fn hashcat_16_hex_pairs() {
+        // hashcat's CRC64Jones and MurmurHash64A take checksum:seed, and its
+        // DES and 3DES modes ciphertext:plaintext, all 16 hex digits each.
+        for h in [
+            "65c1f848fe38cce6:4260950400318054",
+            "EF3014941BF1102D:837163B2348DFAE1",
+        ] {
+            let c = identify(h);
+            let modes: Vec<_> = c.iter().map(|c| c.hashcat).collect();
+            assert_eq!(modes, [Some(14000), Some(14100), Some(28000), Some(34200)]);
+            assert!(c.iter().all(|c| c.john.is_none()), "{c:?}");
+            assert_eq!(c[2].name, "CRC64Jones");
+        }
+        assert!(identify("65c1f848fe38cce6:426095040031805").is_empty());
+        assert!(identify("65c1f848fe38cce6:426095040031805g").is_empty());
+        assert!(identify("65c1f848fe38cce:64260950400318054").is_empty());
     }
 
     #[test]

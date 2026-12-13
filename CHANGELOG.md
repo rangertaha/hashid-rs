@@ -53,6 +53,7 @@ All notable changes to this project are kept here. The format follows
 - Argon2id no longer names john `argon2`, which only takes Argon2d and Argon2i.
 - Snefru-128 and Snefru-256 name the john formats `snefru-128` and `snefru-256`.
 - CRC32 in hashcat's `checksum:seed` form (mode 11500, shared with CRC32C and MurmurHash) is recognized; it used to give no match.
+- hashcat's 16-digit `checksum:seed` and `ciphertext:plaintext` pairs (CRC64Jones 28000, MurmurHash64A 34200, DES 14000, 3DES 14100) are recognized, and Skip32 (14900) is listed with the 8-digit form; they used to give no match.
 - A bare 8-digit hex CRC32 no longer names hashcat 11500, which only loads the `checksum:seed` form.
 - Flask session cookies (JSON payload, timestamp, signature) are reported as such instead of as a JWT, with hashcat 29100 when the signature is the default HMAC-SHA1 one that mode loads.
 - JWTs signed with RSA or ECDSA (RS256, ES256 and the like) no longer name hashcat 16500, which only loads HMAC-signed tokens (HS256/384/512) with a signature of the matching length.
