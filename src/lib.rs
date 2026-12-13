@@ -474,6 +474,9 @@ fn by_length(h: &str) -> Vec<Candidate> {
             v.push(Candidate::new("GOST R 34.11-94", Some(6900), Some("gost")));
             v.push(Candidate::new("Snefru-256", None, Some("snefru-256")));
         }
+        80 => {
+            v.push(Candidate::new("RIPEMD-320", Some(33600), None));
+        }
         96 => {
             v.push(Candidate::new("SHA-384", Some(10800), Some("raw-sha384")));
             v.push(Candidate::new("SHA3-384", Some(17500), None));
@@ -949,6 +952,18 @@ mod tests {
     }
 
     #[test]
+    fn ripemd320_by_length() {
+        let c = identify(
+            "8339009b816d4e4c2a6be3c6e1daac6aca69a7670ecdc583adfca0db17cc8f08ce35d6c759b038ab",
+        );
+        assert_eq!(c.len(), 1);
+        assert_eq!(
+            (c[0].name.as_str(), c[0].hashcat, c[0].john.as_deref()),
+            ("RIPEMD-320", Some(33600), None)
+        );
+    }
+
+    #[test]
     fn blake2_tagged() {
         let b = format!("$BLAKE2${}", "296c269e70ac5f0095e6fb47693480f0".repeat(4));
         let c = identify(&b);
@@ -1005,7 +1020,7 @@ mod tests {
 
     #[test]
     fn hex_of_unlisted_length_is_not_base64() {
-        for len in [12, 20, 24, 44, 80] {
+        for len in [12, 20, 24, 44, 72] {
             let h = "0123456789abcdef".repeat(6)[..len].to_string();
             assert!(identify(&h).is_empty(), "{len}: {:?}", identify(&h));
         }
@@ -1033,7 +1048,7 @@ mod tests {
             Option<&'static str>,
             usize,
         );
-        let table: [Row; 9] = [
+        let table: [Row; 10] = [
             (8, "CRC32", None, None, 4),
             (16, "MySQL323 (pre-4.1)", Some(200), Some("mysql"), 4),
             (32, "MD5", Some(0), Some("raw-md5"), 10),
@@ -1041,6 +1056,7 @@ mod tests {
             (48, "Tiger-192", None, Some("tiger"), 3),
             (56, "SHA-224", Some(1300), Some("raw-sha224"), 4),
             (64, "SHA-256", Some(1400), Some("raw-sha256"), 8),
+            (80, "RIPEMD-320", Some(33600), None, 1),
             (96, "SHA-384", Some(10800), Some("raw-sha384"), 3),
             (128, "SHA-512", Some(1700), Some("raw-sha512"), 5),
         ];

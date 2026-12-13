@@ -44,7 +44,7 @@ fn mode_of(c: &[Candidate], name: &str) -> Option<(Option<u32>, Option<String>)>
 }
 
 /// Hex lengths in the table: first candidate and number of candidates.
-const LENGTHS: [(usize, &str, usize); 9] = [
+const LENGTHS: [(usize, &str, usize); 10] = [
     (8, "CRC32", 4),
     (16, "MySQL323 (pre-4.1)", 4),
     (32, "MD5", 10),
@@ -52,6 +52,7 @@ const LENGTHS: [(usize, &str, usize); 9] = [
     (48, "Tiger-192", 3),
     (56, "SHA-224", 4),
     (64, "SHA-256", 8),
+    (80, "RIPEMD-320", 1),
     (96, "SHA-384", 3),
     (128, "SHA-512", 5),
 ];

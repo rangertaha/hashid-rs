@@ -39,6 +39,7 @@ All notable changes to this project are kept here. The format follows
 - bcrypt with the original `$2$` prefix no longer names hashcat 3200 or john `bcrypt`; neither loads it.
 - Hex strings of a length no listed hash uses are no longer reported as Base64 encoding.
 - 48-character hex hashes now match Tiger-192 (john `tiger`), Haval-192 and macOS v10.4-v10.6 salted SHA1 (hashcat 122, john `xsha`).
+- 80-character hex hashes now match RIPEMD-320 (hashcat 33600); they used to give no match.
 - Plain words such as `password` and strings with `=` before the end are no longer flagged as Base64 encoding; the check now wants trailing-only padding and mixed-case letters.
 - A UTF-8 byte order mark at the start of `--file` or stdin input no longer makes the first hash fail to match.
 - A hash argument is trimmed of surrounding whitespace in the output, as file and stdin lines already were.
