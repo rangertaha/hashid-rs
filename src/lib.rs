@@ -364,16 +364,16 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         )]);
     }
 
-    // NetNTLM: user::domain:...  v1 is lm(48 hex):nt(48 hex):challenge(16 hex),
-    // v2 is challenge(16 hex):NTProofStr(32 hex):blob(hex).
+    // NetNTLM: user::domain:...  v1 is lm(48 hex, or empty when the client
+    // sent no LM response):nt(48 hex):challenge(16 hex), v2 is
+    // challenge(16 hex):NTProofStr(32 hex):blob(hex).
     if h.contains("::") {
         let fields: Vec<&str> = h.split(':').collect();
         if fields.len() == 6 && fields[1].is_empty() {
             let (a, b, c) = (fields[3], fields[4], fields[5]);
-            if a.len() == 48
+            if (a.is_empty() || (a.len() == 48 && is_hex(a)))
                 && b.len() == 48
                 && c.len() == 16
-                && is_hex(a)
                 && is_hex(b)
                 && is_hex(c)
             {
@@ -965,6 +965,26 @@ mod tests {
             "::5V4T:ada06359242920a500000000000000000000000000000000:0556d5297b5daa70eaffde82ef99293a3f3bb59b7c9704ea:9c23f6c094853920",
         );
         assert_eq!(c[0].name, "NetNTLMv1");
+    }
+
+    #[test]
+    fn netntlmv1_without_an_lm_response() {
+        // hashcat 5500 and john's netntlm load and crack a v1 response with
+        // an empty LM field.
+        let c =
+            identify("User::::35B62750E1B9B3205C50D6BA351092C12A1B9B3CDC65D44A:1122334455667788");
+        assert_eq!(c.len(), 1);
+        assert_eq!(
+            (c[0].name.as_str(), c[0].hashcat, c[0].john.as_deref()),
+            ("NetNTLMv1", Some(5500), Some("netntlm"))
+        );
+        // A 16-digit LM field is not an ESS client challenge to either tool.
+        assert!(
+            identify(
+                "u::d:4765f360625700b0:81f5ecd8a77fe819f7f6689a08a27ac705fc2e1bb00cecb2:c75c20bff9baa71f"
+            )
+            .is_empty()
+        );
     }
 
     #[test]
