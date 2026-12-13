@@ -127,3 +127,68 @@ proptest! {
         }
     }
 }
+
+/// A hash with a hex length in the table, and a checksum tag.
+fn hex_hash() -> impl Strategy<Value = String> {
+    prop_oneof![
+        "[0-9a-f]{32}",
+        "[0-9a-f]{40}",
+        "[0-9a-f]{56}",
+        "[0-9A-F]{64}",
+        "[0-9a-f]{96}",
+        "[0-9a-f]{128}",
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    /// Piped in as checksum tool output, in either form, a hash gets the
+    /// same candidates as given bare: the same lines in text (a tag that fits
+    /// moves its candidate to the front, marked), the same list in JSON.
+    #[test]
+    fn checksum_lines_identify_like_the_bare_hash(
+        hashes in proptest::collection::vec((hex_hash(), "[a-z0-9 ._-]{0,12}[a-z0-9]", any::<bool>()), 1..5),
+        tag in proptest::sample::select(vec!["MD5", "SHA1", "SHA256", "SHA384", "SHA512", "BLAKE2b", "SM3"]),
+    ) {
+        let lines: Vec<String> = hashes
+            .iter()
+            .map(|(h, name, tagged)| if *tagged { format!("{tag} ({name}) = {h}") } else { format!("{h}  {name}") })
+            .collect();
+        let json: Value = serde_json::from_slice(&run(&["--json"], lines.join("\n").as_bytes())).unwrap();
+        let text = String::from_utf8(run(&[], lines.join("\n").as_bytes())).unwrap();
+        let many = hashes.len() > 1;
+        for (i, (h, name, tagged)) in hashes.iter().enumerate() {
+            let bare: Value = serde_json::from_slice(&run(&["--json", h], b"")).unwrap();
+            let r = &json[i];
+            prop_assert_eq!(r["hash"].as_str(), Some(h.as_str()));
+            prop_assert_eq!(r["file"].as_str(), Some(name.as_str()));
+            prop_assert_eq!(r["tag"].as_str(), tagged.then_some(tag));
+            let mut got: Vec<String> = r["candidates"].as_array().unwrap().iter().map(candidate_line).collect();
+            let want: Vec<String> = bare[0]["candidates"].as_array().unwrap().iter().map(candidate_line).collect();
+            let named = hashid_rs::tag_confirmed(h, tag).filter(|_| *tagged);
+            let confirmed = named.is_some();
+            if let Some(named) = &named {
+                prop_assert_eq!(r["candidates"][0]["name"].as_str(), Some(named.as_str()));
+            }
+            // The text report: header (when numbered), then the JSON lines.
+            let mut shown: Vec<String> = got.iter().map(|l| format!("  {l}")).collect();
+            if confirmed {
+                shown[0].push_str(&format!(" (tag {tag})"));
+            }
+            let mut block = shown.join("\n") + "\n";
+            if many {
+                block = format!("[{}] {h} ({name})\n{block}\n", i + 1);
+            }
+            if many {
+                prop_assert!(text.contains(&block), "{}\n--- in ---\n{}", block, text);
+            } else {
+                prop_assert_eq!(&text, &block);
+            }
+            got.sort();
+            let mut want = want;
+            want.sort();
+            prop_assert_eq!(got, want);
+        }
+    }
+}

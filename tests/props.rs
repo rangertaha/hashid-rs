@@ -1,6 +1,6 @@
 // Property tests for the identification table.
 
-use hashid_rs::{Candidate, identify};
+use hashid_rs::{Candidate, identify, identify_checksum, identify_tagged, tag_confirmed};
 use proptest::prelude::*;
 
 const HEX: &str = "0123456789abcdef";
@@ -169,5 +169,92 @@ proptest! {
         }
         let tgs = identify(&format!("$krb5tgs$23$*{user}${realm}$spn*${ck}${data}"));
         prop_assert_eq!((tgs[0].hashcat, tgs[0].john.clone()), (Some(13100), s("krb5tgs")));
+    }
+}
+
+/// A file name as a checksum tool prints it: `\\`, newline and carriage
+/// return escaped, and whether the line needs the leading `\\`.
+fn escape_name(name: &str) -> (String, bool) {
+    let escaped = name
+        .replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r");
+    let needed = escaped != name;
+    (escaped, needed)
+}
+
+/// Checksum tags and the hex length each names.
+const TAGS: [(&str, usize); 8] = [
+    ("MD5", 32),
+    ("SHA1", 40),
+    ("SHA224", 56),
+    ("SHA256", 64),
+    ("SHA384", 96),
+    ("SHA512", 128),
+    ("BLAKE2b", 128),
+    ("SM3", 64),
+];
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    /// A hash identifies the same bare and wrapped in the GNU form, with any
+    /// file name, in text or binary mode.
+    #[test]
+    fn gnu_wrapped_hash_identifies_like_the_bare_one(
+        i in 0..LENGTHS.len(), seed in hex(128), upper in any::<bool>(),
+        name in "[^\\x00]{1,40}", binary in any::<bool>(),
+    ) {
+        let len = LENGTHS[i].0;
+        let h = if upper { seed[..len].to_uppercase() } else { seed[..len].to_string() };
+        // Lines are read trimmed, so a name's trailing whitespace is lost.
+        prop_assume!(name.trim_end() == name);
+        let (escaped, needed) = escape_name(&name);
+        let line = format!("{}{h}{}{escaped}", if needed { "\\" } else { "" }, if binary { " *" } else { "  " });
+        let (ck, c) = identify_checksum(&line).unwrap();
+        prop_assert_eq!(ck.hash, h.as_str());
+        prop_assert_eq!(&ck.file, &name);
+        prop_assert_eq!(ck.tag, None);
+        prop_assert_eq!(c, identify(&h));
+    }
+
+    /// Wrapped in the tagged form, a hash gets the same candidates; a tag
+    /// that fits only moves the candidate it names to the front.
+    #[test]
+    fn tagged_hash_identifies_like_the_bare_one(
+        t in 0..TAGS.len(), i in 0..LENGTHS.len(), seed in hex(128),
+        name in "[^\\x00]{1,40}",
+    ) {
+        let (tag, tag_len) = TAGS[t];
+        let len = LENGTHS[i].0;
+        let h = &seed[..len];
+        // Lines are read trimmed, so a name's trailing whitespace is lost.
+        prop_assume!(name.trim_end() == name);
+        let (escaped, needed) = escape_name(&name);
+        let line = format!("{}{tag} ({escaped}) = {h}", if needed { "\\" } else { "" });
+        let (ck, c) = identify_checksum(&line).unwrap();
+        prop_assert_eq!((ck.hash, ck.tag), (h, Some(tag)));
+        prop_assert_eq!(&ck.file, &name);
+        prop_assert_eq!(&c, &identify_tagged(h, tag));
+        let bare = identify(h);
+        let sorted = |v: &[Candidate]| { let mut n: Vec<String> = v.iter().map(|c| c.name.clone()).collect(); n.sort(); n };
+        if len == tag_len {
+            let named = tag_confirmed(h, tag).unwrap();
+            prop_assert_eq!(&c[0].name, &named);
+            let rest: Vec<&Candidate> = bare.iter().filter(|b| b.name != named).collect();
+            prop_assert_eq!(c[1..].iter().collect::<Vec<_>>(), rest);
+            prop_assert!(bare.iter().any(|b| b.name == named));
+            prop_assert_eq!(sorted(&c), sorted(&bare));
+        } else {
+            prop_assert_eq!(c, bare);
+        }
+    }
+
+    /// Lines that are hashes on their own are never taken apart.
+    #[test]
+    fn hash_lines_are_never_unwrapped(s in "\\PC{0,80}") {
+        if !identify(&s).is_empty() {
+            prop_assert!(identify_checksum(&s).is_none(), "{}", s);
+        }
     }
 }
