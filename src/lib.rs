@@ -290,18 +290,19 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         let parts: Vec<&str> = h.split('.').collect();
         if parts.len() == 3 && parts.iter().all(|p| looks_base64url(p) && !p.is_empty()) {
             if parts[1].starts_with("ey") {
-                // hashcat 16500 cracks HMAC-signed tokens and loads one only
-                // when the signature is the length of an HS256/384/512 MAC.
-                let hmac = match jwt_alg(parts[0]).as_deref() {
-                    Some("HS256") => parts[2].len() == 43,
-                    Some("HS384") => parts[2].len() == 64,
-                    Some("HS512") => parts[2].len() == 86,
-                    _ => false,
+                // hashcat 16500 and john's HMAC-SHA* formats crack only
+                // HMAC-signed tokens; hashcat loads one only when the signature
+                // is the length of an HS256/384/512 MAC.
+                let john = match (jwt_alg(parts[0]).as_deref(), parts[2].len()) {
+                    (Some("HS256"), 43) => Some("hmac-sha256"),
+                    (Some("HS384"), 64) => Some("hmac-sha384"),
+                    (Some("HS512"), 86) => Some("hmac-sha512"),
+                    _ => None,
                 };
                 return Some(vec![Candidate::new(
                     "JWT (JSON Web Token)",
-                    hmac.then_some(16500),
-                    None,
+                    john.map(|_| 16500),
+                    john,
                 )]);
             }
             return Some(vec![Candidate::new(
@@ -813,6 +814,30 @@ mod tests {
         assert_eq!(identify(&short)[0].hashcat, None);
         // A header that is not base64url JSON.
         assert_eq!(identify(&format!("eyJhbGciOi.{p}.abc"))[0].hashcat, None);
+    }
+
+    #[test]
+    fn hmac_jwt_names_the_john_hmac_format() {
+        // john's HMAC-SHA* formats load a JWT as it is.
+        let p = "eyJzdWIiOiIxMjM0NTY3ODkwIn0";
+        let john = |header: &str, sig_len: usize| {
+            let c = identify(&format!("{header}.{p}.{}", "A".repeat(sig_len)));
+            (c[0].hashcat, c[0].john.clone())
+        };
+        let s = |x: &str| Some(x.to_string());
+        assert_eq!(
+            john("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", 43),
+            (Some(16500), s("hmac-sha256"))
+        );
+        assert_eq!(
+            john("eyJhbGciOiJIUzM4NCIsInR5cCI6IkpXVCJ9", 64),
+            (Some(16500), s("hmac-sha384"))
+        );
+        assert_eq!(
+            john("eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9", 86),
+            (Some(16500), s("hmac-sha512"))
+        );
+        assert_eq!(john("eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9", 342), (None, None));
     }
 
     #[test]
