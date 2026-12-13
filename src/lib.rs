@@ -54,6 +54,34 @@ fn is_base64_text(h: &str) -> bool {
         && body.bytes().any(|b| b.is_ascii_lowercase())
 }
 
+/// The number of bytes standard base64 decodes to, with or without its
+/// trailing `=` padding, or None when it is not base64.
+fn base64_len(s: &str) -> Option<usize> {
+    let body = s.trim_end_matches('=');
+    let pad = s.len() - body.len();
+    let ok = !body.is_empty()
+        && body
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+        && body.len() % 4 != 1
+        && (pad == 0 || (pad <= 2 && s.len().is_multiple_of(4)));
+    ok.then_some(body.len() * 6 / 8)
+}
+
+/// descrypt: two salt and eleven hash characters from the crypt alphabet. The
+/// last character holds the final 4 bits, so only every fourth one occurs.
+/// Thirteen hex digits are left alone: a real descrypt hash is almost never
+/// all hex, and hex of a length no hash uses matches nothing.
+fn is_descrypt(h: &str) -> bool {
+    let b = h.as_bytes();
+    b.len() == 13
+        && !is_hex(h)
+        && b[..12]
+            .iter()
+            .all(|&c| c.is_ascii_alphanumeric() || c == b'.' || c == b'/')
+        && b".26AEIMQUYcgkosw".contains(&b[12])
+}
+
 /// bcrypt: `$2$`, `$2a$`, `$2b$`, `$2x$` or `$2y$`, a two-digit cost, `$`, then
 /// 22 salt and 31 hash characters from the bcrypt base64 alphabet. Returns
 /// the version prefix.
@@ -376,6 +404,144 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
             "MySQL 4.1+ (mysql5, double SHA1)",
             None,
             Some("mysql-sha1"),
+        )]);
+    }
+
+    // LDAP userPassword schemes: base64 of the digest, followed by the salt
+    // for the salted ones.
+    for (tag, name, hashcat, john, digest, salted) in [
+        (
+            "{SHA}",
+            "LDAP SHA1 (base64)",
+            Some(101),
+            Some("raw-sha1"),
+            20,
+            false,
+        ),
+        (
+            "{SSHA}",
+            "LDAP salted SHA1 (base64)",
+            Some(111),
+            Some("salted-sha1"),
+            20,
+            true,
+        ),
+        (
+            "{SSHA256}",
+            "LDAP salted SHA256 (base64)",
+            Some(1411),
+            None,
+            32,
+            true,
+        ),
+        (
+            "{SSHA512}",
+            "LDAP salted SHA512 (base64)",
+            Some(1711),
+            Some("ssha512"),
+            64,
+            true,
+        ),
+        (
+            "{MD5}",
+            "LDAP MD5 (base64)",
+            None,
+            Some("raw-md5"),
+            16,
+            false,
+        ),
+    ] {
+        if let Some(rest) = h.strip_prefix(tag) {
+            let fits =
+                base64_len(rest).is_some_and(|n| if salted { n > digest } else { n == digest });
+            return fits.then(|| vec![Candidate::new(name, hashcat, john)]);
+        }
+    }
+    // Atlassian: base64 of a 16-byte salt and a 32-byte PBKDF2-HMAC-SHA1 key.
+    if let Some(rest) = h.strip_prefix("{PKCS5S2}") {
+        return (base64_len(rest) == Some(48)).then(|| {
+            vec![Candidate::new(
+                "Atlassian PBKDF2-HMAC-SHA1",
+                Some(12001),
+                Some("pbkdf2-hmac-sha1"),
+            )]
+        });
+    }
+
+    // Domain Cached Credentials 2: `$DCC2$iterations#user#hash`. john also
+    // takes it without the iteration count, which hashcat does not.
+    if let Some(rest) = h.strip_prefix("$DCC2$") {
+        let parts: Vec<&str> = rest.split('#').collect();
+        let hash = parts[parts.len() - 1];
+        if parts.len() >= 2 && hash.len() == 32 && is_hex(hash) {
+            let iterations = parts.len() >= 3 && parts[0].bytes().all(|b| b.is_ascii_digit());
+            return Some(vec![Candidate::new(
+                "Domain Cached Credentials 2",
+                iterations.then_some(2100),
+                Some("mscash2"),
+            )]);
+        }
+        return None;
+    }
+
+    // Drupal 7: `$S$`, a cost character, 8 salt and 43 hash characters.
+    if let Some(rest) = h.strip_prefix("$S$") {
+        let ok = rest.len() == 52
+            && rest
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'/');
+        return ok.then(|| vec![Candidate::new("Drupal 7", Some(7900), Some("drupal7"))]);
+    }
+    if h.starts_with("$sha1$") {
+        return Some(vec![Candidate::new(
+            "sha1crypt (NetBSD)",
+            Some(15100),
+            Some("sha1crypt"),
+        )]);
+    }
+    // passlib's PBKDF2 formats; john reads only the SHA256 one.
+    for (prefix, name, hashcat, john) in [
+        (
+            "$pbkdf2-sha256$",
+            "PBKDF2-HMAC-SHA256 (passlib)",
+            20300,
+            Some("pbkdf2-hmac-sha256"),
+        ),
+        (
+            "$pbkdf2-sha512$",
+            "PBKDF2-HMAC-SHA512 (passlib)",
+            20200,
+            None,
+        ),
+        ("$pbkdf2$", "PBKDF2-HMAC-SHA1 (passlib)", 20400, None),
+    ] {
+        if h.starts_with(prefix) {
+            return Some(vec![Candidate::new(name, Some(hashcat), john)]);
+        }
+    }
+
+    // MSSQL: 0x, a version, a 4-byte salt, then SHA1 (2005), SHA1 and the SHA1
+    // of the uppercased password (2000), or SHA512 (2012 and later).
+    if let Some(rest) = h.strip_prefix("0x")
+        && is_hex(rest)
+    {
+        let (version, body) = rest.split_at(4.min(rest.len()));
+        let found = match (version, body.len()) {
+            ("0100", 88) => Some(("MSSQL 2000", 131, "mssql")),
+            ("0100", 48) => Some(("MSSQL 2005", 132, "mssql05")),
+            ("0200", 136) => Some(("MSSQL 2012/2014", 1731, "mssql12")),
+            _ => None,
+        };
+        if let Some((name, hashcat, john)) = found {
+            return Some(vec![Candidate::new(name, Some(hashcat), Some(john))]);
+        }
+    }
+
+    if is_descrypt(h) {
+        return Some(vec![Candidate::new(
+            "descrypt, DES (Unix)",
+            Some(1500),
+            Some("descrypt"),
         )]);
     }
 
@@ -1004,6 +1170,160 @@ mod tests {
         assert!(identify("65c1f848fe38cce6:426095040031805").is_empty());
         assert!(identify("65c1f848fe38cce6:426095040031805g").is_empty());
         assert!(identify("65c1f848fe38cce:64260950400318054").is_empty());
+    }
+
+    fn top(h: &str) -> (String, Option<u32>, Option<String>, usize) {
+        let c = identify(h);
+        assert!(!c.is_empty(), "{h}: no match");
+        (c[0].name.clone(), c[0].hashcat, c[0].john.clone(), c.len())
+    }
+
+    fn named(
+        name: &str,
+        hashcat: Option<u32>,
+        john: Option<&str>,
+    ) -> (String, Option<u32>, Option<String>, usize) {
+        (name.to_string(), hashcat, john.map(str::to_string), 1)
+    }
+
+    #[test]
+    fn ldap_schemes() {
+        assert_eq!(
+            top("{SHA}uJ6qx+YUFzQbcQtyd2gpTQ5qJ3s="),
+            named("LDAP SHA1 (base64)", Some(101), Some("raw-sha1"))
+        );
+        assert_eq!(
+            top("{SSHA}FLzWcQqyle6Mo7NvrwXCMAmRzXQxNjYxMTYzNw=="),
+            named("LDAP salted SHA1 (base64)", Some(111), Some("salted-sha1"))
+        );
+        // Unpadded, with a 4-byte salt.
+        assert_eq!(top("{SSHA}bPXG4M1KkwZh2Hbgnuoszvpat0T/OS86").1, Some(111));
+        assert_eq!(
+            top("{SSHA256}L5Wk0zPY2lmoR5pH20zngq37KkxFwgTquEhx95rxfVk3Ng=="),
+            named("LDAP salted SHA256 (base64)", Some(1411), None)
+        );
+        assert_eq!(
+            top(
+                "{SSHA512}Bz8w5q6qEtB1Nnc8b1jfTvTXVTwohWag33oghQGOtLChnkZTw/cuJaHQlLJEI3AWKZGCRyLA6Phujdxo+is7AjA2MDcyNjY1Mg=="
+            ),
+            named("LDAP salted SHA512 (base64)", Some(1711), Some("ssha512"))
+        );
+        assert_eq!(
+            top("{MD5}CY9rzUYh03PK3k6DJie09g=="),
+            named("LDAP MD5 (base64)", None, Some("raw-md5"))
+        );
+        // Wrong digest sizes, a salted scheme without salt, bad base64.
+        assert!(identify("{SHA}uJ6qx+YUFzQbcQtyd2gpTQ5qJ3sA").is_empty());
+        assert!(identify("{SSHA}uJ6qx+YUFzQbcQtyd2gpTQ5qJ3s=").is_empty());
+        assert!(identify("{SHA}uJ6qx+YUFzQbcQ!yd2gpTQ5qJ3s=").is_empty());
+        assert!(identify("{SHA}uJ6qx+YUFzQbcQtyd2gpTQ5qJ3=s").is_empty());
+        // AIX uses lowercase tags and its own layout.
+        assert!(
+            identify("{ssha256}06$YPhynOx/iJQaJOeV$EXQbOSYZftEo3k01uoanAbA7jEKZRUU9LCCs/tyU.wG")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn atlassian_pkcs5s2() {
+        assert_eq!(
+            top("{PKCS5S2}NTczNTY0NDY2NjQyNzU1Mx8gGiRGobaZYwumctGHbn2ZOHB8LkwzH+Z1gkWfy1zD"),
+            named(
+                "Atlassian PBKDF2-HMAC-SHA1",
+                Some(12001),
+                Some("pbkdf2-hmac-sha1")
+            )
+        );
+        assert!(identify("{PKCS5S2}NTczNTY0NDY2NjQyNzU1Mx8g").is_empty());
+    }
+
+    #[test]
+    fn descrypt() {
+        assert_eq!(
+            top("24leDr0hHfb3A"),
+            named("descrypt, DES (Unix)", Some(1500), Some("descrypt"))
+        );
+        assert_eq!(top("CC4rMpbg9AMZ.").1, Some(1500));
+        // The last character carries 4 bits, so only every fourth one occurs.
+        assert!(identify("24leDr0hHfb3B").is_empty());
+        assert!(identify("24leDr0hHfb3").iter().all(|c| c.hashcat.is_none()));
+        assert!(identify("24leDr0hHfb3AA").is_empty());
+        assert!(identify("24le-r0hHfb3A").is_empty());
+        assert!(identify("0123456789ab2").is_empty());
+    }
+
+    #[test]
+    fn domain_cached_credentials_2() {
+        assert_eq!(
+            top("$DCC2$10240#6848#e2829c8af2232fa53797e2f0e35e4626"),
+            named("Domain Cached Credentials 2", Some(2100), Some("mscash2"))
+        );
+        // john also takes it without the iteration count; hashcat does not.
+        assert_eq!(
+            top("$DCC2$joe#1e1e20f482ff748038e47d801d0d1bda"),
+            named("Domain Cached Credentials 2", None, Some("mscash2"))
+        );
+        assert!(identify("$DCC2$10240#joe#1e1e20f482ff748038e47d801d0d1bd").is_empty());
+    }
+
+    #[test]
+    fn drupal7_and_sha1crypt() {
+        assert_eq!(
+            top("$S$C20340258nzjDWpoQthrdNTR02f0pmev0K/5/Nx80WSkOQcPEQRh"),
+            named("Drupal 7", Some(7900), Some("drupal7"))
+        );
+        assert!(identify("$S$C20340258nzjDWpoQthrdNTR02f0pmev0K/5/Nx80WSkOQcPEQR").is_empty());
+        assert_eq!(
+            top("$sha1$20000$75552156$HhYMDdaEHiK3eMIzTldOFPnw.s2Q"),
+            named("sha1crypt (NetBSD)", Some(15100), Some("sha1crypt"))
+        );
+    }
+
+    #[test]
+    fn passlib_pbkdf2() {
+        assert_eq!(
+            top(
+                "$pbkdf2-sha256$29000$x9h7j/Ge8x6DMEao1VqrdQ$kra3R1wEnY8mPdDWOpTqOTINaAmZvRMcYd8u5OBQP9A"
+            ),
+            named(
+                "PBKDF2-HMAC-SHA256 (passlib)",
+                Some(20300),
+                Some("pbkdf2-hmac-sha256")
+            )
+        );
+        assert_eq!(
+            top(
+                "$pbkdf2-sha512$25000$LyWE0HrP2RsjZCxlDGFMKQ$1vC5Ohk2mCS9b6akqsEfgeb4l74SF8XjH.SljXf3dMLHdlY1GK9ojcCKts6/asR4aPqBmk74nCDddU3tvSCJvw"
+            ),
+            named("PBKDF2-HMAC-SHA512 (passlib)", Some(20200), None)
+        );
+        assert_eq!(
+            top("$pbkdf2$131000$r5WythYixPgfQ2jt3buXcg$8Kdr.QQEOaZIXNOrrru36I/.6Po"),
+            named("PBKDF2-HMAC-SHA1 (passlib)", Some(20400), None)
+        );
+    }
+
+    #[test]
+    fn mssql() {
+        assert_eq!(
+            top(
+                "0x0100778883860000000000000000000000000000000000000000eda3604e067a06f2732b05b9cb90b8a710996939"
+            ),
+            named("MSSQL 2000", Some(131), Some("mssql"))
+        );
+        assert_eq!(
+            top("0x010045083578BF13A6E30CA29C40E540813772754D54A5FFD325"),
+            named("MSSQL 2005", Some(132), Some("mssql05"))
+        );
+        assert_eq!(
+            top(
+                "0x02003788006711b2e74e7d8cb4be96b1d187c962c5591a02d5a6ae81b3a4a094b26b7877958b26733e45016d929a756ed30d0a5ee65d3ce1970f9b7bf946e705c595f07625b1"
+            ),
+            named("MSSQL 2012/2014", Some(1731), Some("mssql12"))
+        );
+        assert!(identify("0x010045083578BF13A6E30CA29C40E540813772754D54A5FFD32").is_empty());
+        assert!(identify("0x020045083578BF13A6E30CA29C40E540813772754D54A5FFD325").is_empty());
+        assert!(identify("0x010045083578BF13A6E30CA29C40E540813772754D54A5FFD32Z").is_empty());
     }
 
     #[test]

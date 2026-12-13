@@ -50,6 +50,7 @@ All notable changes to this project are kept here. The format follows
 - BLAKE2 hashes with the `$BLAKE2$` tag, the form hashcat modes 600/31000 and john `raw-blake2` take, are recognized as BLAKE2b-512, or BLAKE2s-256 and BLAKE2b-256.
 - Untagged 128-digit hex no longer names hashcat 600 for BLAKE2b-512; hashcat only loads it with the `$BLAKE2$` tag.
 - yescrypt (`$y$`, the default shadow hash on current Linux distributions) and scrypt in `$7$` crypt format are recognized; both used to give no match.
+- descrypt, LDAP `{SHA}`/`{SSHA}`/`{SSHA256}`/`{SSHA512}`/`{MD5}`, MSSQL 2000/2005/2012, Domain Cached Credentials 2 (`$DCC2$`), Drupal 7 (`$S$`), sha1crypt (`$sha1$`), passlib PBKDF2 (`$pbkdf2-sha256$`, `$pbkdf2-sha512$`, `$pbkdf2$`) and Atlassian `{PKCS5S2}` are recognized with their hashcat modes and john formats; they used to give no match.
 - scrypt in hashcat's `SCRYPT:` form no longer names john `scrypt`, and passlib's `$scrypt$` form no longer names hashcat 8900 or john `scrypt`; neither tool reads those forms.
 - Argon2id no longer names john `argon2`, which only takes Argon2d and Argon2i.
 - Snefru-128 and Snefru-256 name the john formats `snefru-128` and `snefru-256`.
