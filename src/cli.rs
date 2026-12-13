@@ -7,7 +7,28 @@ const LONG_ABOUT: &str = "Identify the likely type of a hash.
 
 Hashes are read one per line from --file or stdin. A line longer than 65536 \
 bytes (the longest line read) is reported on stderr and skipped, and the rest \
-of the input is still read.";
+of the input is still read.
+
+Lines written by checksum tools (md5sum, sha1sum, sha256sum and the other \
+sha*sum tools, b2sum, and cksum) are identified by the digest in them, so \
+their output can be piped in: the GNU form \"<hex>  <file>\" or \
+\"<hex> *<file>\", and the tagged form of --tag and cksum -a, \
+\"<ALG> (<file>) = <hex>\", with or without a leading backslash for escaped \
+file names. With several lines, each report is headed by the digest and \
+the file name. In the tagged form the candidate the tag names (MD5, SHA1, \
+SHA224 to SHA512, SHA3-*, BLAKE2b, BLAKE2b-<bits>, SM3) comes first, \
+marked \"(tag <ALG>)\", when the digest has its length; the other \
+candidates for that length follow. With --json such a report also has \
+\"file\" (the file name, unescaped) and, for the tagged form, \"tag\". \
+A line that is a hash on its own, such as user:hash or NetNTLM, is \
+identified as it is, and so is a hash given as an argument.
+
+Examples:
+  hashid-rs 5f4dcc3b5aa765d61d8327deb882cf99
+  hashid-rs --file hashes.txt
+  md5sum file | hashid-rs
+  sha256sum *.iso | hashid-rs --json
+  cksum -a blake2b file | hashid-rs";
 
 /// What the binary parses: the public options plus hidden packaging flags.
 /// The man page and completions are generated from `Cli` alone, so the

@@ -9,12 +9,30 @@ use clap::{CommandFactory, Parser};
 use serde::Serialize;
 
 use cli::{Cli, Invocation};
-use hashid_rs::{Candidate, identify};
+use hashid_rs::{Candidate, Checksum, identify, identify_checksum, tag_confirmed};
 
+/// One JSON report. `file` and `tag` appear only for a checksum tool's line.
 #[derive(Serialize)]
 struct Report<'a> {
     hash: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tag: Option<&'a str>,
     candidates: Vec<Candidate>,
+}
+
+/// An input line identified: as a whole, or by the digest in it when it is a
+/// line from a checksum tool and `checksums` is set.
+fn examine(line: &str, checksums: bool) -> (Option<Checksum<'_>>, Vec<Candidate>) {
+    let c = identify(line);
+    if c.is_empty()
+        && checksums
+        && let Some((ck, c)) = identify_checksum(line)
+    {
+        return (Some(ck), c);
+    }
+    (None, c)
 }
 
 /// One input line, or the error that stopped reading.
@@ -53,8 +71,10 @@ fn main() -> Result<()> {
     let (inputs, source) = collect_inputs(&cli, stdin.lock(), tty, &mut io::stderr())?;
     let mut out = BufWriter::new(io::stdout().lock());
     let interactive = typed_at_terminal(&cli, tty);
-    let written =
-        write_reports(&mut out, inputs, cli.json, interactive).and_then(|()| Ok(out.flush()?));
+    // Checksum tool output is unwrapped in lines read, not in an argument.
+    let checksums = cli.hash.is_none();
+    let written = write_reports(&mut out, inputs, cli.json, interactive, checksums)
+        .and_then(|()| Ok(out.flush()?));
     match written {
         Ok(()) => Ok(()),
         Err(Failure::Read(e)) => {
@@ -82,12 +102,14 @@ fn write_stdout(bytes: &[u8]) -> io::Result<()> {
 
 /// Identify and write each input as it is read, so memory use does not grow
 /// with the size of the input. When `interactive` (hashes typed at a
-/// terminal), each report is flushed before the next line is read.
+/// terminal), each report is flushed before the next line is read. When
+/// `checksums`, a line from a checksum tool is identified by its digest.
 fn write_reports<W: Write>(
     out: &mut W,
     inputs: impl Iterator<Item = Input>,
     json: bool,
     interactive: bool,
+    checksums: bool,
 ) -> Result<(), Failure> {
     let mut inputs = inputs.map(|r| r.map_err(Failure::Read));
     // Read ahead before writing anything, so an input that cannot be read at
@@ -109,10 +131,13 @@ fn write_reports<W: Write>(
         let mut ser = serde_json::Serializer::pretty(SharedWriter(&out));
         let mut seq = ser.serialize_seq(None).map_err(io::Error::from)?;
         for hash in all {
-            let hash = hash?;
+            let line = hash?;
+            let (ck, candidates) = examine(&line, checksums);
             let report = Report {
-                hash: &hash,
-                candidates: identify(&hash),
+                hash: ck.as_ref().map_or(&line, |ck| ck.hash),
+                file: ck.as_ref().map(|ck| ck.file.as_str()),
+                tag: ck.as_ref().and_then(|ck| ck.tag),
+                candidates,
             };
             seq.serialize_element(&report).map_err(io::Error::from)?;
             if interactive {
@@ -124,8 +149,16 @@ fn write_reports<W: Write>(
         return Ok(());
     }
     for (i, hash) in all.enumerate() {
-        let hash = hash?;
-        write_text(out, &hash, &identify(&hash), many.then_some(i + 1))?;
+        let line = hash?;
+        let (ck, candidates) = examine(&line, checksums);
+        let (shown, confirmed) = match &ck {
+            Some(ck) => (
+                format!("{} ({})", ck.hash, ck.name),
+                ck.tag.filter(|t| tag_confirmed(ck.hash, t).is_some()),
+            ),
+            None => (line, None),
+        };
+        write_text(out, &shown, &candidates, confirmed, many.then_some(i + 1))?;
         if interactive {
             out.flush()?;
         }
@@ -299,19 +332,24 @@ fn warn_too_long(source: String) -> TooLong<'static> {
     })
 }
 
+/// One text report. `shown` heads it when it is numbered: the input line,
+/// or for a checksum tool's line the digest and the file name as written.
+/// `confirmed` is a checksum tag the digest fits; the first candidate, the
+/// one it names, is marked with it.
 fn write_text<W: Write>(
     out: &mut W,
-    hash: &str,
+    shown: &str,
     candidates: &[Candidate],
+    confirmed: Option<&str>,
     number: Option<usize>,
 ) -> io::Result<()> {
     if let Some(n) = number {
-        writeln!(out, "[{n}] {hash}")?;
+        writeln!(out, "[{n}] {shown}")?;
     }
     if candidates.is_empty() {
         writeln!(out, "  no match")?;
     }
-    for c in candidates {
+    for (i, c) in candidates.iter().enumerate() {
         let hashcat = c
             .hashcat
             .map(|m| format!("hashcat {m}"))
@@ -321,7 +359,11 @@ fn write_text<W: Write>(
             .as_deref()
             .map(|j| format!("john {j}"))
             .unwrap_or_else(|| "john -".to_string());
-        writeln!(out, "  {:<32} [{}] [{}]", c.name, hashcat, john)?;
+        write!(out, "  {:<32} [{}] [{}]", c.name, hashcat, john)?;
+        match confirmed.filter(|_| i == 0) {
+            Some(tag) => writeln!(out, " (tag {tag})")?,
+            None => writeln!(out)?,
+        }
     }
     if number.is_some() {
         writeln!(out)?;
@@ -401,7 +443,7 @@ mod tests {
 
     fn render(inputs: Vec<Input>, json: bool) -> (String, Option<Failure>) {
         let mut out = Vec::new();
-        let r = write_reports(&mut out, inputs.into_iter(), json, false).err();
+        let r = write_reports(&mut out, inputs.into_iter(), json, false, true).err();
         (String::from_utf8(out).unwrap(), r)
     }
 
@@ -452,6 +494,87 @@ mod tests {
         assert!(matches!(err, Some(Failure::Read(_))));
     }
 
+    fn render_lines(lines: &[&str], json: bool, checksums: bool) -> String {
+        let mut out = Vec::new();
+        let inputs = lines.iter().map(|l| Ok(l.to_string()));
+        assert!(write_reports(&mut out, inputs, json, false, checksums).is_ok());
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn checksum_lines_show_the_digest_and_file_name() {
+        let gnu = format!("\\{MD5} *a\\nb");
+        let bsd = format!("MD5 (x y) = {MD5}");
+        let text = render_lines(&[&gnu, &bsd], false, true);
+        assert!(
+            text.starts_with(&format!("[1] {MD5} (a\\nb)\n  MD5 ")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("\n[2] {MD5} (x y)\n  MD5 ")),
+            "{text}"
+        );
+        // A single line is not numbered, as before; the candidate a tag
+        // names is marked with it.
+        let plain = render_lines(&[MD5], false, true);
+        assert_eq!(render_lines(&[&gnu], false, true), plain);
+        let (first, rest) = plain.split_once('\n').unwrap();
+        assert_eq!(
+            render_lines(&[&bsd], false, true),
+            format!("{first} (tag MD5)\n{rest}")
+        );
+    }
+
+    #[test]
+    fn tag_marks_only_a_candidate_it_confirms() {
+        let sm3 = "5087dc892050b8ee9e2d160a970a9098f3f48584798ee2bb74963651fdd78598";
+        let text = render_lines(&[&format!("SM3 (-) = {sm3}")], false, true);
+        let first = text.lines().next().unwrap();
+        assert!(first.starts_with("  SM3 "), "{text}");
+        assert!(
+            first.ends_with("[hashcat 31100] [john -] (tag SM3)"),
+            "{text}"
+        );
+        assert_eq!(text.matches("(tag").count(), 1, "{text}");
+        // A tag the digest does not fit, or one we don't know, marks nothing.
+        for tag in ["SHA1", "FOO"] {
+            let text = render_lines(&[&format!("{tag} (-) = {MD5}")], false, true);
+            assert_eq!(text, render_lines(&[MD5], false, true), "{tag}");
+        }
+    }
+
+    #[test]
+    fn checksum_lines_in_json_name_the_file_and_tag() {
+        let gnu = format!("\\{MD5} *a\\nb");
+        let bsd = format!("MD5 (x y) = {MD5}");
+        let v: serde_json::Value =
+            serde_json::from_str(&render_lines(&[&gnu, &bsd, MD5], true, true)).unwrap();
+        let plain: serde_json::Value =
+            serde_json::from_str(&render_lines(&[MD5], true, true)).unwrap();
+        assert_eq!(v[0]["hash"], MD5);
+        assert_eq!(v[0]["file"], "a\nb");
+        assert!(v[0].get("tag").is_none());
+        assert_eq!(v[1]["file"], "x y");
+        assert_eq!(v[1]["tag"], "MD5");
+        assert_eq!(v[0]["candidates"], plain[0]["candidates"]);
+        assert_eq!(v[1]["candidates"], plain[0]["candidates"]);
+        // A plain hash keeps the old schema exactly.
+        assert_eq!(v[2], plain[0]);
+        assert_eq!(
+            v[2].as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["candidates", "hash"]
+        );
+    }
+
+    #[test]
+    fn checksum_lines_are_kept_whole_when_not_unwrapping() {
+        let gnu = format!("{MD5}  -");
+        assert_eq!(render_lines(&[&gnu], false, false), "  no match\n");
+        let v: serde_json::Value =
+            serde_json::from_str(&render_lines(&[&gnu], true, false)).unwrap();
+        assert_eq!(v[0]["hash"], gnu.as_str());
+    }
+
     #[test]
     fn json_without_inputs_is_an_empty_array() {
         let (out, err) = render(Vec::new(), true);
@@ -469,6 +592,7 @@ mod tests {
                 vec![Ok(MD5.to_string())].into_iter(),
                 json,
                 false,
+                true,
             );
             match r {
                 Err(Failure::Write(e)) => assert_eq!(e.kind(), io::ErrorKind::WriteZero),
@@ -558,7 +682,7 @@ mod tests {
                 }
             });
             let mut w = out.clone();
-            assert!(write_reports(&mut w, typed, json, true).is_ok());
+            assert!(write_reports(&mut w, typed, json, true, true).is_ok());
             w.flush().unwrap();
             let shown = String::from_utf8(out.flushed.borrow().clone()).unwrap();
             if json {
@@ -574,7 +698,7 @@ mod tests {
     #[test]
     fn interactive_single_hash_is_numbered() {
         let (mut out, one) = (Vec::new(), vec![Ok(MD5.to_string())]);
-        assert!(write_reports(&mut out, one.into_iter(), false, true).is_ok());
+        assert!(write_reports(&mut out, one.into_iter(), false, true, true).is_ok());
         let out = String::from_utf8(out).unwrap();
         assert!(out.starts_with(&format!("[1] {MD5}\n")), "{out}");
     }
@@ -650,7 +774,7 @@ mod tests {
         let inputs = || vec![Ok(MD5.to_string()), Ok("xyz".to_string())].into_iter();
         for (json, interactive) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut all = Vec::new();
-            write_reports(&mut all, inputs(), json, interactive)
+            write_reports(&mut all, inputs(), json, interactive, true)
                 .ok()
                 .unwrap();
             // Every cut-off point short of the whole output must fail.
@@ -659,7 +783,7 @@ mod tests {
                     room,
                     flush_fails: false,
                 };
-                let r = write_reports(&mut out, inputs(), json, interactive);
+                let r = write_reports(&mut out, inputs(), json, interactive, true);
                 assert!(
                     matches!(&r, Err(Failure::Write(e)) if e.to_string() == "disk full"),
                     "json={json} interactive={interactive} room={room}"
@@ -669,7 +793,7 @@ mod tests {
                 room: all.len(),
                 flush_fails: false,
             };
-            assert!(write_reports(&mut out, inputs(), json, interactive).is_ok());
+            assert!(write_reports(&mut out, inputs(), json, interactive, true).is_ok());
         }
     }
 
@@ -681,14 +805,14 @@ mod tests {
                 flush_fails: true,
             };
             let one = vec![Ok(MD5.to_string())].into_iter();
-            let r = write_reports(&mut out, one, json, true);
+            let r = write_reports(&mut out, one, json, true, true);
             assert!(
                 matches!(&r, Err(Failure::Write(e)) if e.to_string() == "flush failed"),
                 "json={json}"
             );
             // Without a terminal nothing is flushed until the end.
             let one = vec![Ok(MD5.to_string())].into_iter();
-            assert!(write_reports(&mut out, one, json, false).is_ok());
+            assert!(write_reports(&mut out, one, json, false, true).is_ok());
         }
     }
 

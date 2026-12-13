@@ -20,6 +20,7 @@ The pattern table is written from public format specs. Ambiguous lengths return 
 * Covers Django, Cisco, Kerberos, NetNTLMv1/v2, JWT
 * Covers descrypt, LDAP, MSSQL, DCC2, Drupal 7, passlib and Atlassian PBKDF2, sha1crypt
 * Flags base64-looking strings as encoding, not a hash
+* Reads `md5sum`/`sha*sum`/`b2sum`/`cksum` output and identifies each digest
 * JSON output with `--json`
 
 ![hashid-rs identifying an MD5 hash](docs/images/identify.png)
@@ -84,6 +85,46 @@ Read one hash per line from a file or stdin:
 $ hashid-rs --file hashes.txt
 $ cat hashes.txt | hashid-rs
 ```
+
+### Checking files from md5sum/cksum
+
+Output from `md5sum`, `sha1sum`, `sha256sum` and the other `sha*sum` tools,
+`b2sum` and `cksum` can be piped in as it is. In the GNU form
+(`<hex>  <file>`, `<hex> *<file>`) and the tagged form of `--tag` and
+`cksum -a` (`<ALG> (<file>) = <hex>`), the digest is identified, and each
+report is headed by the digest and the file name:
+
+```
+$ sha1sum notes.txt 'my file.txt' | hashid-rs
+[1] f572d396fae9206628714fb2ce00f72e94f2258f (notes.txt)
+  SHA1                             [hashcat 100] [john raw-sha1]
+  RIPEMD-160                       [hashcat 6000] [john ripemd-160]
+  Tiger-160                        [hashcat -] [john -]
+  Haval-160                        [hashcat -] [john -]
+  MySQL 4.1+ (double SHA1)         [hashcat 300] [john mysql-sha1]
+  double SHA1                      [hashcat 4500] [john -]
+
+[2] 9591818c07e900db7e1e0bc4b884c945e6a61b24 (my file.txt)
+  SHA1                             [hashcat 100] [john raw-sha1]
+  ...
+```
+
+In the tagged form the tool names the algorithm. When the digest has that
+algorithm's length, its candidate comes first, marked with the tag, and the
+other candidates for the length follow:
+
+```
+$ echo Debian | cksum -a sha384 | hashid-rs
+  SHA-384                          [hashcat 10800] [john raw-sha384] (tag SHA384)
+  SHA3-384                         [hashcat 17500] [john -]
+  Keccak-384                       [hashcat 17900] [john -]
+```
+
+With `--json`, such a report also has `"file"` (the file name, with escapes
+such as `\n` undone) and, for the tagged form, `"tag"`; `"hash"` is the
+digest. A line that is a hash on its own (`user:hash`, NetNTLM and so on) is
+identified as it is, and so is a hash given as an argument. A file name's
+trailing whitespace is not kept, since lines are read trimmed.
 
 The longest line read is 65536 bytes. A longer line is reported on stderr and
 skipped, and the rest of the input is still read.

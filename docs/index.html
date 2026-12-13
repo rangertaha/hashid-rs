@@ -54,6 +54,14 @@ git clone https://github.com/rangertaha/hashid-rs &amp;&amp; cd hashid-rs &amp;&
 $ hashid-rs --json 7196759210defdc0
 $ cat hashes.txt | hashid-rs</pre>
 <img src="images/json.png" alt="hashid-rs JSON output">
+<p>Output of <code>md5sum</code>, <code>sha*sum</code>, <code>b2sum</code> and
+<code>cksum</code> can be piped in; each digest is identified, and in the tagged
+form of <code>--tag</code> and <code>cksum -a</code> the candidate the tag names
+comes first:</p>
+<pre>$ echo Debian | cksum -a sha384 | hashid-rs
+  SHA-384                          [hashcat 10800] [john raw-sha384] (tag SHA384)
+  SHA3-384                         [hashcat 17500] [john -]
+  Keccak-384                       [hashcat 17900] [john -]</pre>
 
 <h2>Compared with the original</h2>
 <p>A clean-room reimplementation, written from public format specs rather than the

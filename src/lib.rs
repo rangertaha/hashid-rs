@@ -2,6 +2,10 @@
 
 use serde::Serialize;
 
+mod checksum;
+
+pub use checksum::{Checksum, identify_checksum, identify_tagged, parse_checksum, tag_confirmed};
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Candidate {
     pub name: String,
