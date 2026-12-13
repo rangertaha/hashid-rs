@@ -305,11 +305,10 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
                     john,
                 )]);
             }
-            return Some(vec![Candidate::new(
-                "Flask session cookie",
-                Some(29100),
-                None,
-            )]);
+            // hashcat 29100 takes a 4-byte timestamp and Flask's default
+            // HMAC-SHA1 signature, 6 and 27 base64url characters.
+            let hashcat = (parts[1].len() == 6 && parts[2].len() == 27).then_some(29100);
+            return Some(vec![Candidate::new("Flask session cookie", hashcat, None)]);
         }
     }
 
@@ -799,7 +798,10 @@ mod tests {
         );
         assert_eq!(identify(&hs256)[0].hashcat, Some(16500));
         // RS256: a 256-byte RSA signature, which hashcat rejects.
-        let rs256 = format!("eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.{p}.{}", "A".repeat(342));
+        let rs256 = format!(
+            "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.{p}.{}",
+            "A".repeat(342)
+        );
         let c = identify(&rs256);
         assert_eq!(c.len(), 1);
         assert_eq!(
@@ -807,7 +809,10 @@ mod tests {
             ("JWT (JSON Web Token)", None)
         );
         // ES256 has an 86-character signature like HS512, but is not an HMAC.
-        let es256 = format!("eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.{p}.{}", "A".repeat(86));
+        let es256 = format!(
+            "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.{p}.{}",
+            "A".repeat(86)
+        );
         assert_eq!(identify(&es256)[0].hashcat, None);
         // HS256 with a signature of the wrong length.
         let short = format!("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.{p}.abcDEF123_-");
@@ -837,7 +842,10 @@ mod tests {
             john("eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9", 86),
             (Some(16500), s("hmac-sha512"))
         );
-        assert_eq!(john("eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9", 342), (None, None));
+        assert_eq!(
+            john("eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9", 342),
+            (None, None)
+        );
     }
 
     #[test]
@@ -849,6 +857,21 @@ mod tests {
             (c[0].name.as_str(), c[0].hashcat),
             ("Flask session cookie", Some(29100))
         );
+    }
+
+    #[test]
+    fn flask_cookie_names_hashcat_only_for_sha1_signatures() {
+        // hashcat 29100 takes Flask's default HMAC-SHA1 signature (27
+        // characters); a cookie signed with another digest is not loaded.
+        let c = identify(
+            "eyJ1c2VybmFtZSI6ImFkbWluIn0.YjdgRQ.1OTlf1PD0H9wXsu_qS0aywAJVD8xxxxxxxxxxxxxxxx",
+        );
+        assert_eq!(
+            (c[0].name.as_str(), c[0].hashcat),
+            ("Flask session cookie", None)
+        );
+        let c = identify("eyJ1c2VybmFtZSI6ImFkbWluIn0.YjdgRQx.1OTlf1PD0H9wXsu_qS0aywAJVD8");
+        assert_eq!(c[0].hashcat, None);
     }
 
     #[test]
