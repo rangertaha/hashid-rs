@@ -66,7 +66,16 @@ impl From<io::Error> for Failure {
 }
 
 fn main() -> Result<()> {
-    let inv = Invocation::parse();
+    let inv = match Invocation::try_parse() {
+        Ok(inv) => inv,
+        // Usage errors go to stderr and exit 2, as clap does.
+        Err(e) if e.use_stderr() => e.exit(),
+        // --help and --version: clap's own exit() ignores a failed write.
+        Err(e) => {
+            quiet_on_broken_pipe(e.print().and_then(|()| io::stdout().flush()))?;
+            std::process::exit(e.exit_code());
+        }
+    };
     if let Some(shell) = inv.completions {
         // clap_complete panics if its writer fails, so render to memory first.
         let mut buf = Vec::new();

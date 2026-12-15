@@ -298,6 +298,22 @@ fn man_page_write_error_fails() {
     assert_eq!(out.status.code(), Some(1));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn help_and_version_write_error_fails() {
+    for flag in ["--help", "-h", "--version"] {
+        let full = std::fs::File::create("/dev/full").unwrap();
+        let out = std::process::Command::new(assert_cmd::cargo::cargo_bin("hashid-rs"))
+            .arg(flag)
+            .stdout(full)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{flag}: {stderr}");
+        assert!(stderr.contains("No space left"), "{flag}: {stderr}");
+    }
+}
+
 #[test]
 fn unknown_option_is_a_usage_error() {
     cmd()

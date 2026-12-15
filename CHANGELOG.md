@@ -15,6 +15,11 @@ All notable changes to this project are kept here. The format follows
   Vault, macOS 10.8+ and GRUB 2 PBKDF2-SHA512 and PostgreSQL SCRAM-SHA-256,
   each with its hashcat mode and john format.
 
+### Fixed
+
+- --help and --version exit 1 with an error when stdout can't be written;
+  they used to exit 0 with nothing written.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
