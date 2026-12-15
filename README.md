@@ -19,9 +19,11 @@ The pattern table is written from public format specs. Ambiguous lengths return 
 * Covers bcrypt, scrypt, argon2, sha512crypt/sha256crypt/md5crypt, Apache apr1, phpass
 * Covers Django, Cisco, Kerberos, NetNTLMv1/v2, JWT
 * Covers descrypt, LDAP, MSSQL, DCC2, Drupal 7, passlib and Atlassian PBKDF2, sha1crypt
+* Covers MS Office, PDF, 7-Zip, RAR5, WinZip, KeePass, Bitcoin and Ethereum wallets, Ansible Vault, macOS and GRUB 2 PBKDF2, PostgreSQL SCRAM
 * Flags base64-looking strings as encoding, not a hash
 * Reads `md5sum`/`sha*sum`/`b2sum`/`cksum` output and identifies each digest
 * JSON output with `--json`
+* Only the candidates hashcat or john can crack with `--hashcat-only` and `--john-only`
 
 ![hashid-rs identifying an MD5 hash](docs/images/identify.png)
 
@@ -85,6 +87,18 @@ Read one hash per line from a file or stdin:
 ```
 $ hashid-rs --file hashes.txt
 $ cat hashes.txt | hashid-rs
+```
+
+List only the candidates hashcat has a mode for with `--hashcat-only`, or
+john has a format for with `--john-only`. With both, a candidate needs both:
+
+```
+$ hashid-rs --hashcat-only 5f4dcc3b5aa765d61d8327deb882cf99
+  MD5                              [hashcat 0] [john raw-md5]
+  NTLM                             [hashcat 1000] [john nt]
+  MD4                              [hashcat 900] [john raw-md4]
+  LM                               [hashcat 3000] [john lm]
+  double MD5                       [hashcat 2600] [john -]
 ```
 
 ### Checking files from md5sum/cksum
@@ -170,6 +184,4 @@ repository is public and Pages publishes. See also
 
 ## TODO
 
-* More salted and structured application formats
 * Confidence scoring beyond ordering
-* Optional filtering by hashcat or john availability

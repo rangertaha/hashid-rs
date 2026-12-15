@@ -6,6 +6,15 @@ All notable changes to this project are kept here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- --hashcat-only and --john-only list only the candidates hashcat has a mode
+  for or john has a format for.
+- MS Office 2007/2010/2013, PDF (each security handler revision), 7-Zip,
+  RAR5, WinZip AES, KeePass, Bitcoin/Litecoin and Ethereum wallets, Ansible
+  Vault, macOS 10.8+ and GRUB 2 PBKDF2-SHA512 and PostgreSQL SCRAM-SHA-256,
+  each with its hashcat mode and john format.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

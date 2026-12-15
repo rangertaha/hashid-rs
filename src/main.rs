@@ -22,6 +22,20 @@ struct Report<'a> {
     candidates: Vec<Candidate>,
 }
 
+/// Which candidates to list: with `hashcat` set only those with a hashcat
+/// mode, with `john` set only those with a john format.
+#[derive(Clone, Copy, Default)]
+struct Filter {
+    hashcat: bool,
+    john: bool,
+}
+
+impl Filter {
+    fn keeps(self, c: &Candidate) -> bool {
+        (!self.hashcat || c.hashcat.is_some()) && (!self.john || c.john.is_some())
+    }
+}
+
 /// An input line identified: as a whole, or by the digest in it when it is a
 /// line from a checksum tool and `checksums` is set.
 fn examine(line: &str, checksums: bool) -> (Option<Checksum<'_>>, Vec<Candidate>) {
@@ -73,7 +87,11 @@ fn main() -> Result<()> {
     let interactive = typed_at_terminal(&cli, tty);
     // Checksum tool output is unwrapped in lines read, not in an argument.
     let checksums = cli.hash.is_none();
-    let written = write_reports(&mut out, inputs, cli.json, interactive, checksums)
+    let filter = Filter {
+        hashcat: cli.hashcat_only,
+        john: cli.john_only,
+    };
+    let written = write_reports(&mut out, inputs, cli.json, interactive, checksums, filter)
         .and_then(|()| Ok(out.flush()?));
     match written {
         Ok(()) => Ok(()),
@@ -104,12 +122,14 @@ fn write_stdout(bytes: &[u8]) -> io::Result<()> {
 /// with the size of the input. When `interactive` (hashes typed at a
 /// terminal), each report is flushed before the next line is read. When
 /// `checksums`, a line from a checksum tool is identified by its digest.
+/// Only the candidates `filter` keeps are written.
 fn write_reports<W: Write>(
     out: &mut W,
     inputs: impl Iterator<Item = Input>,
     json: bool,
     interactive: bool,
     checksums: bool,
+    filter: Filter,
 ) -> Result<(), Failure> {
     let mut inputs = inputs.map(|r| r.map_err(Failure::Read));
     // Read ahead before writing anything, so an input that cannot be read at
@@ -132,7 +152,8 @@ fn write_reports<W: Write>(
         let mut seq = ser.serialize_seq(None).map_err(io::Error::from)?;
         for hash in all {
             let line = hash?;
-            let (ck, candidates) = examine(&line, checksums);
+            let (ck, mut candidates) = examine(&line, checksums);
+            candidates.retain(|c| filter.keeps(c));
             let report = Report {
                 hash: ck.as_ref().map_or(&line, |ck| ck.hash),
                 file: ck.as_ref().map(|ck| ck.file.as_str()),
@@ -150,11 +171,16 @@ fn write_reports<W: Write>(
     }
     for (i, hash) in all.enumerate() {
         let line = hash?;
-        let (ck, candidates) = examine(&line, checksums);
+        let (ck, mut candidates) = examine(&line, checksums);
+        // The tag marks the first candidate, so it is dropped when the
+        // filter leaves that candidate out.
+        let first_kept = candidates.first().is_some_and(|c| filter.keeps(c));
+        candidates.retain(|c| filter.keeps(c));
         let (shown, confirmed) = match &ck {
             Some(ck) => (
                 format!("{} ({})", ck.hash, ck.name),
-                ck.tag.filter(|t| tag_confirmed(ck.hash, t).is_some()),
+                ck.tag
+                    .filter(|t| first_kept && tag_confirmed(ck.hash, t).is_some()),
             ),
             None => (line, None),
         };
@@ -380,6 +406,8 @@ mod tests {
             hash: hash.map(str::to_string),
             file: None,
             json: false,
+            hashcat_only: false,
+            john_only: false,
         }
     }
 
@@ -443,7 +471,15 @@ mod tests {
 
     fn render(inputs: Vec<Input>, json: bool) -> (String, Option<Failure>) {
         let mut out = Vec::new();
-        let r = write_reports(&mut out, inputs.into_iter(), json, false, true).err();
+        let r = write_reports(
+            &mut out,
+            inputs.into_iter(),
+            json,
+            false,
+            true,
+            Filter::default(),
+        )
+        .err();
         (String::from_utf8(out).unwrap(), r)
     }
 
@@ -497,7 +533,7 @@ mod tests {
     fn render_lines(lines: &[&str], json: bool, checksums: bool) -> String {
         let mut out = Vec::new();
         let inputs = lines.iter().map(|l| Ok(l.to_string()));
-        assert!(write_reports(&mut out, inputs, json, false, checksums).is_ok());
+        assert!(write_reports(&mut out, inputs, json, false, checksums, Filter::default()).is_ok());
         String::from_utf8(out).unwrap()
     }
 
@@ -541,6 +577,70 @@ mod tests {
             let text = render_lines(&[&format!("{tag} (-) = {MD5}")], false, true);
             assert_eq!(text, render_lines(&[MD5], false, true), "{tag}");
         }
+    }
+
+    fn render_filtered(lines: &[&str], json: bool, filter: Filter) -> String {
+        let mut out = Vec::new();
+        let inputs = lines.iter().map(|l| Ok(l.to_string()));
+        assert!(write_reports(&mut out, inputs, json, false, true, filter).is_ok());
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn filters_keep_only_candidates_with_a_mode_or_format() {
+        let hashcat = Filter {
+            hashcat: true,
+            john: false,
+        };
+        let john = Filter {
+            hashcat: false,
+            john: true,
+        };
+        let both = Filter {
+            hashcat: true,
+            john: true,
+        };
+        let text = render_filtered(&[MD5], false, hashcat);
+        assert!(text.contains("double MD5"), "{text}");
+        assert!(!text.contains("[hashcat -]"), "{text}");
+        let text = render_filtered(&[MD5], false, john);
+        assert!(text.contains("MD2"), "{text}");
+        assert!(!text.contains("[john -]"), "{text}");
+        let text = render_filtered(&[MD5], false, both);
+        assert!(
+            !text.contains("double MD5") && !text.contains("MD2"),
+            "{text}"
+        );
+        // yescrypt has a john format but no hashcat mode.
+        assert_eq!(
+            render_filtered(&["$y$j9T$abc$def"], false, hashcat),
+            "  no match\n"
+        );
+        let v: serde_json::Value =
+            serde_json::from_str(&render_filtered(&["$y$j9T$abc$def"], true, hashcat)).unwrap();
+        assert_eq!(v[0]["candidates"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn tag_is_dropped_with_the_candidate_it_names() {
+        let sm3 = "5087dc892050b8ee9e2d160a970a9098f3f48584798ee2bb74963651fdd78598";
+        let line = format!("SM3 (-) = {sm3}");
+        let john = Filter {
+            hashcat: false,
+            john: true,
+        };
+        let text = render_filtered(&[&line], false, john);
+        assert!(!text.contains("SM3") && !text.contains("(tag"), "{text}");
+        assert!(text.starts_with("  SHA-256 "), "{text}");
+        let hashcat = Filter {
+            hashcat: true,
+            john: false,
+        };
+        let text = render_filtered(&[&line], false, hashcat);
+        assert!(
+            text.starts_with("  SM3 ") && text.contains("(tag SM3)"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -593,6 +693,7 @@ mod tests {
                 json,
                 false,
                 true,
+                Filter::default(),
             );
             match r {
                 Err(Failure::Write(e)) => assert_eq!(e.kind(), io::ErrorKind::WriteZero),
@@ -682,7 +783,7 @@ mod tests {
                 }
             });
             let mut w = out.clone();
-            assert!(write_reports(&mut w, typed, json, true, true).is_ok());
+            assert!(write_reports(&mut w, typed, json, true, true, Filter::default()).is_ok());
             w.flush().unwrap();
             let shown = String::from_utf8(out.flushed.borrow().clone()).unwrap();
             if json {
@@ -698,7 +799,17 @@ mod tests {
     #[test]
     fn interactive_single_hash_is_numbered() {
         let (mut out, one) = (Vec::new(), vec![Ok(MD5.to_string())]);
-        assert!(write_reports(&mut out, one.into_iter(), false, true, true).is_ok());
+        assert!(
+            write_reports(
+                &mut out,
+                one.into_iter(),
+                false,
+                true,
+                true,
+                Filter::default()
+            )
+            .is_ok()
+        );
         let out = String::from_utf8(out).unwrap();
         assert!(out.starts_with(&format!("[1] {MD5}\n")), "{out}");
     }
@@ -774,16 +885,30 @@ mod tests {
         let inputs = || vec![Ok(MD5.to_string()), Ok("xyz".to_string())].into_iter();
         for (json, interactive) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut all = Vec::new();
-            write_reports(&mut all, inputs(), json, interactive, true)
-                .ok()
-                .unwrap();
+            write_reports(
+                &mut all,
+                inputs(),
+                json,
+                interactive,
+                true,
+                Filter::default(),
+            )
+            .ok()
+            .unwrap();
             // Every cut-off point short of the whole output must fail.
             for room in 0..all.len() {
                 let mut out = Fails {
                     room,
                     flush_fails: false,
                 };
-                let r = write_reports(&mut out, inputs(), json, interactive, true);
+                let r = write_reports(
+                    &mut out,
+                    inputs(),
+                    json,
+                    interactive,
+                    true,
+                    Filter::default(),
+                );
                 assert!(
                     matches!(&r, Err(Failure::Write(e)) if e.to_string() == "disk full"),
                     "json={json} interactive={interactive} room={room}"
@@ -793,7 +918,17 @@ mod tests {
                 room: all.len(),
                 flush_fails: false,
             };
-            assert!(write_reports(&mut out, inputs(), json, interactive, true).is_ok());
+            assert!(
+                write_reports(
+                    &mut out,
+                    inputs(),
+                    json,
+                    interactive,
+                    true,
+                    Filter::default()
+                )
+                .is_ok()
+            );
         }
     }
 
@@ -805,14 +940,14 @@ mod tests {
                 flush_fails: true,
             };
             let one = vec![Ok(MD5.to_string())].into_iter();
-            let r = write_reports(&mut out, one, json, true, true);
+            let r = write_reports(&mut out, one, json, true, true, Filter::default());
             assert!(
                 matches!(&r, Err(Failure::Write(e)) if e.to_string() == "flush failed"),
                 "json={json}"
             );
             // Without a terminal nothing is flushed until the end.
             let one = vec![Ok(MD5.to_string())].into_iter();
-            assert!(write_reports(&mut out, one, json, false, true).is_ok());
+            assert!(write_reports(&mut out, one, json, false, true, Filter::default()).is_ok());
         }
     }
 

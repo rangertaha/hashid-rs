@@ -23,8 +23,13 @@ candidates for that length follow. With --json such a report also has \
 A line that is a hash on its own, such as user:hash or NetNTLM, is \
 identified as it is, and so is a hash given as an argument.
 
+--hashcat-only and --john-only leave out the candidates that hashcat, or \
+john, has no mode or format for. Given both, a candidate needs both. An input \
+whose candidates are all left out is reported as no match.
+
 Examples:
   hashid-rs 5f4dcc3b5aa765d61d8327deb882cf99
+  hashid-rs --hashcat-only --file hashes.txt
   hashid-rs --file hashes.txt
   md5sum file | hashid-rs
   sha256sum *.iso | hashid-rs --json
@@ -67,4 +72,12 @@ pub struct Cli {
     /// Print results as JSON.
     #[arg(short, long)]
     pub json: bool,
+
+    /// List only candidates hashcat has a mode for.
+    #[arg(long)]
+    pub hashcat_only: bool,
+
+    /// List only candidates john has a format for.
+    #[arg(long)]
+    pub john_only: bool,
 }
