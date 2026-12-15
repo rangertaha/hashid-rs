@@ -694,7 +694,8 @@ fn by_length(h: &str) -> Vec<Candidate> {
             ));
             v.push(Candidate::new("CRC64", None, None));
             v.push(Candidate::new("DES (Oracle)", None, None));
-            v.push(Candidate::new("LM half", Some(3000), Some("lm")));
+            // john's lm format takes 32 hex digits or `$LM$` and 16, not 16 bare.
+            v.push(Candidate::new("LM half", Some(3000), None));
         }
         32 => {
             v.push(Candidate::new("MD5", Some(0), Some("raw-md5")));
@@ -1342,6 +1343,13 @@ mod tests {
         );
         let c = identify("eyJ1c2VybmFtZSI6ImFkbWluIn0.YjdgRQx.1OTlf1PD0H9wXsu_qS0aywAJVD8");
         assert_eq!(c[0].hashcat, None);
+    }
+
+    #[test]
+    fn lm_half_names_no_john_format() {
+        let c = identify("299bd128c1101fd6");
+        let lm = c.iter().find(|c| c.name == "LM half").unwrap();
+        assert_eq!((lm.hashcat, lm.john.as_deref()), (Some(3000), None));
     }
 
     #[test]

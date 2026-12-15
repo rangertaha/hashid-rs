@@ -56,8 +56,7 @@ fn json_exact() {
       },
       {
         "name": "LM half",
-        "hashcat": 3000,
-        "john": "lm"
+        "hashcat": 3000
       }
     ]
   }

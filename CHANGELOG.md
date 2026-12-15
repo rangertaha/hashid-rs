@@ -23,6 +23,8 @@ All notable changes to this project are kept here. The format follows
   the line limit and the line was skipped as too long.
 - Bare 40-digit hex no longer names john `mysql-sha1` for MySQL 4.1+; that
   format only loads the hash with its leading `*`.
+- 16-digit hex no longer names john `lm` for LM half; john's lm format
+  doesn't load 16 bare digits.
 
 ## [0.1.0] - 2026-12-12
 
