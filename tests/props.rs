@@ -143,7 +143,9 @@ proptest! {
         let star = identify(&format!("*{h}"));
         prop_assert_eq!(star.len(), 1);
         prop_assert_eq!((star[0].hashcat, star[0].john.as_deref()), (None, Some("mysql-sha1")));
-        prop_assert!(identify(&h).iter().any(|c| c.hashcat == Some(300)));
+        let bare = identify(&h);
+        let m = bare.iter().find(|c| c.hashcat == Some(300));
+        prop_assert_eq!(m.map(|c| c.john.as_deref()), Some(None));
     }
 
     #[test]

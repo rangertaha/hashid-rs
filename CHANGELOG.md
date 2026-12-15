@@ -21,6 +21,8 @@ All notable changes to this project are kept here. The format follows
   they used to exit 0 with nothing written.
 - A 65536-byte line with a CRLF ending is read; the `\r` was counted toward
   the line limit and the line was skipped as too long.
+- Bare 40-digit hex no longer names john `mysql-sha1` for MySQL 4.1+; that
+  format only loads the hash with its leading `*`.
 
 ## [0.1.0] - 2026-12-12
 

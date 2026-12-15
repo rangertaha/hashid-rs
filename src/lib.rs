@@ -713,11 +713,8 @@ fn by_length(h: &str) -> Vec<Candidate> {
             v.push(Candidate::new("RIPEMD-160", Some(6000), Some("ripemd-160")));
             v.push(Candidate::new("Tiger-160", None, None));
             v.push(Candidate::new("Haval-160", None, None));
-            v.push(Candidate::new(
-                "MySQL 4.1+ (double SHA1)",
-                Some(300),
-                Some("mysql-sha1"),
-            ));
+            // john's mysql-sha1 wants the leading '*' handled above.
+            v.push(Candidate::new("MySQL 4.1+ (double SHA1)", Some(300), None));
             v.push(Candidate::new("double SHA1", Some(4500), None));
         }
         48 => {
@@ -1050,8 +1047,11 @@ mod tests {
             (c[0].hashcat, c[0].john.as_deref()),
             (None, Some("mysql-sha1"))
         );
+        // Without the '*' it is the other way round: john's mysql-sha1
+        // does not load it.
         let c = identify("2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19");
-        assert!(c.iter().any(|c| c.hashcat == Some(300)));
+        let m = c.iter().find(|c| c.hashcat == Some(300)).unwrap();
+        assert_eq!(m.john, None);
     }
 
     #[test]
