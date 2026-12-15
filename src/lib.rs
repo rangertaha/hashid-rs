@@ -524,6 +524,10 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         }
     }
 
+    if let Some(c) = application(h) {
+        return Some(vec![c]);
+    }
+
     // MSSQL: 0x, a version, a 4-byte salt, then SHA1 (2005), SHA1 and the SHA1
     // of the uppercased password (2000), or SHA512 (2012 and later).
     if let Some(rest) = h.strip_prefix("0x")
@@ -578,6 +582,92 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         }
     }
 
+    None
+}
+
+/// Encrypted documents, archives, wallets and other application formats, in
+/// the forms hashcat and john's *2john tools write them.
+fn application(h: &str) -> Option<Candidate> {
+    let found = |name: &str, hashcat: u32, john: Option<&str>| {
+        Some(Candidate::new(name, Some(hashcat), john))
+    };
+    // MS Office: `$office$*<version>*...`, one hashcat mode per version.
+    if let Some(rest) = h.strip_prefix("$office$*") {
+        return match rest.split('*').next() {
+            Some("2007") => found("MS Office 2007", 9400, Some("office")),
+            Some("2010") => found("MS Office 2010", 9500, Some("office")),
+            Some("2013") => found("MS Office 2013", 9600, Some("office")),
+            _ => None,
+        };
+    }
+    // PDF: `$pdf$V*R*bits*...`. The security handler revision R picks the
+    // hashcat mode: 2 is 40-bit RC4, 3 and 4 are RC4 or AES (mode 10510 when
+    // R3 uses a 40-bit key), 5 and 6 are the AES-256 handlers of Acrobat 9
+    // and Acrobat 10 and later. R2 with `:<key>` after it is hashcat's
+    // collider form, which john does not read.
+    if let Some(rest) = h.strip_prefix("$pdf$") {
+        let mut fields = rest.split('*');
+        let (_v, r, bits) = (fields.next(), fields.next(), fields.next());
+        return match (r, bits) {
+            (Some("2"), _) if h.contains(':') => found("PDF 1.1-1.3, collider form", 10420, None),
+            (Some("2"), _) => found("PDF 1.1-1.3 (Acrobat 2-4)", 10400, Some("pdf")),
+            (Some("3"), Some("40")) => {
+                found("PDF 1.3-1.6 (Acrobat 4-8) RC4-40", 10510, Some("pdf"))
+            }
+            (Some("3" | "4"), _) => found("PDF 1.4-1.6 (Acrobat 5-8)", 10500, Some("pdf")),
+            (Some("5"), _) => found("PDF 1.7 Level 3 (Acrobat 9)", 10600, Some("pdf")),
+            (Some("6"), _) => found("PDF 1.7 Level 8 (Acrobat 10-11)", 10700, Some("pdf")),
+            _ => None,
+        };
+    }
+    // Ethereum keystore wallets: `p` for PBKDF2-HMAC-SHA256, `s` for scrypt.
+    if let Some(rest) = h.strip_prefix("$ethereum$") {
+        return match rest.split('*').next() {
+            Some("p") => found("Ethereum wallet (PBKDF2-SHA256)", 15600, Some("ethereum")),
+            Some("s") => found("Ethereum wallet (scrypt)", 15700, Some("ethereum")),
+            _ => None,
+        };
+    }
+    // KeePass 1 (KDB) and KeePass 2 (KDBX 2/3) databases.
+    if let Some(rest) = h.strip_prefix("$keepass$*") {
+        return match rest.split('*').next() {
+            Some("1" | "2") => found("KeePass (KDB, KDBX 2/3)", 13400, Some("keepass")),
+            _ => None,
+        };
+    }
+    for (prefix, name, hashcat, john) in [
+        (
+            "$bitcoin$",
+            "Bitcoin/Litecoin wallet.dat",
+            11300,
+            Some("bitcoin"),
+        ),
+        ("$7z$", "7-Zip", 11600, Some("7z")),
+        ("$rar5$", "RAR5", 13000, Some("rar5")),
+        ("$zip2$", "WinZip AES", 13600, Some("zip")),
+        ("$ansible$", "Ansible Vault", 16900, Some("ansible")),
+        // macOS 10.8+ and GRUB 2 keep PBKDF2-HMAC-SHA512 in their own forms,
+        // which john's PBKDF2-HMAC-SHA512 format reads as they are.
+        (
+            "$ml$",
+            "macOS v10.8+ (PBKDF2-SHA512)",
+            7100,
+            Some("pbkdf2-hmac-sha512"),
+        ),
+        (
+            "grub.pbkdf2.sha512.",
+            "GRUB 2 (PBKDF2-SHA512)",
+            7200,
+            Some("pbkdf2-hmac-sha512"),
+        ),
+        // PostgreSQL 10+ password_encryption = scram-sha-256. john's scram
+        // format reads MongoDB's form, not this one.
+        ("SCRAM-SHA-256$", "PostgreSQL SCRAM-SHA-256", 28600, None),
+    ] {
+        if h.starts_with(prefix) {
+            return found(name, hashcat, john);
+        }
+    }
     None
 }
 
@@ -714,6 +804,157 @@ mod tests {
     fn sha256_first() {
         let n = names(&"a".repeat(64));
         assert_eq!(n[0], "SHA-256");
+    }
+
+    #[test]
+    fn application_formats() {
+        // Example hashes from `hashcat --example-hashes` and, for KeePass 1,
+        // john's own test vectors.
+        for (hash, name, hashcat, john) in [
+            (
+                "$ml$1024$2484380731132131624506271467162123576077004878124365203837706482$89a3a979ee186c0c837ca4551f32e951e6564c7ac6798aa35baf4427fbf6bd1d630642c12cfd5c236c7b0104782237db95e895f7c0e372cd81d58f0448daf958",
+                "macOS v10.8+ (PBKDF2-SHA512)",
+                7100,
+                Some("pbkdf2-hmac-sha512"),
+            ),
+            (
+                "grub.pbkdf2.sha512.1024.03510507805003756325721848020561235456073188241051876082416068104377357018503082587026352628170170411053726157658716047762755750.aac26b18c2b0c44bcf56514d46aabd52eea097d9c95122722087829982e9dd957b2b641cb1e015d4df16a84d0571e96cf6d3de6361431bdeed4ddb0940f2425b",
+                "GRUB 2 (PBKDF2-SHA512)",
+                7200,
+                Some("pbkdf2-hmac-sha512"),
+            ),
+            (
+                "$office$*2007*20*128*16*18410007331073848057180885845227*944c70a5ee6e5ab2a6a86ff54b5f621a*e6650f1f2630c27fd8fc0f5e56e2e01f99784b9f",
+                "MS Office 2007",
+                9400,
+                Some("office"),
+            ),
+            (
+                "$office$*2010*100000*128*16*34170046140146368675746031258762*de5bc114991bb3a5679a6e24320bdb09*1b72a4ddffba3dcd5395f6a5ff75b126cb832b733c298e86162028ca47a235a9",
+                "MS Office 2010",
+                9500,
+                Some("office"),
+            ),
+            (
+                "$office$*2013*100000*256*16*67805436882475302087847656644837*0c392d3b9ca889656d1e615c54f9f3c9*612b79e33b96322c3253fc8a0f314463cd76bc4efe1352f7efffca0f374f7e4b",
+                "MS Office 2013",
+                9600,
+                Some("office"),
+            ),
+            (
+                "$pdf$1*2*40*-1*0*16*01221086741440841668371056103222*32*27c3fecef6d46a78eb61b8b4dbc690f5f8a2912bbb9afc842c12d79481568b74*32*0000000000000000000000000000000000000000000000000000000000000000",
+                "PDF 1.1-1.3 (Acrobat 2-4)",
+                10400,
+                Some("pdf"),
+            ),
+            (
+                "$pdf$1*2*40*-1*0*16*01221086741440841668371056103222*32*27c3fecef6d46a78eb61b8b4dbc690f5f8a2912bbb9afc842c12d79481568b74*32*0000000000000000000000000000000000000000000000000000000000000000:6a8aedccb7",
+                "PDF 1.1-1.3, collider form",
+                10420,
+                None,
+            ),
+            (
+                "$pdf$2*3*128*-4*1*16*62888255846156252261477183186121*32*6879919b1afd520bd3b7dbcc0868a0a500000000000000000000000000000000*32*0000000000000000000000000000000000000000000000000000000000000000",
+                "PDF 1.4-1.6 (Acrobat 5-8)",
+                10500,
+                Some("pdf"),
+            ),
+            (
+                "$pdf$1*3*40*-4*1*16*5e1f73575e1f73575e1f73575e1f7357*32*c0be424bef466277092f2a1ba0fbe506ebabe5c01db100dedc0ffeebabe5c01d*32*0ff1cedeadce110ff1cedeadce110ff1cedeadce110ff1cedeadce11babebabe",
+                "PDF 1.3-1.6 (Acrobat 4-8) RC4-40",
+                10510,
+                Some("pdf"),
+            ),
+            (
+                "$pdf$5*5*256*-1028*1*16*28562274676426582441147358074521*127*a3aab04cff2c536118870976d768f1fdd445754d6b2dd81fba10bb6e742acd7f2856227467642658244114735807452100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000*127*00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000*32*0000000000000000000000000000000000000000000000000000000000000000*32*0000000000000000000000000000000000000000000000000000000000000000",
+                "PDF 1.7 Level 3 (Acrobat 9)",
+                10600,
+                Some("pdf"),
+            ),
+            (
+                "$pdf$5*6*256*-1028*1*16*62137640825124540503886403748430*127*0391647179352257f7181236ba371e540c2dbb82fac1c462313eb58b772a54956213764082512454050388640374843000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000*127*00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000*32*0000000000000000000000000000000000000000000000000000000000000000*32*0000000000000000000000000000000000000000000000000000000000000000",
+                "PDF 1.7 Level 8 (Acrobat 10-11)",
+                10700,
+                Some("pdf"),
+            ),
+            (
+                "$bitcoin$96$c265931309b4a59307921cf054b4ec6b6e4554369be79802e94e16477645777d948ae1d375191831efc78e5acd1f0443$16$8017214013543185$200460$96$480008005625057442352316337722323437108374245623701184230273883222762730232857701607167815448714$66$014754433300175043011633205413774877455616682000536368706315333388",
+                "Bitcoin/Litecoin wallet.dat",
+                11300,
+                Some("bitcoin"),
+            ),
+            (
+                "$7z$0$14$0$$11$33363437353138333138300000000000$2365089182$16$12$d00321533b483f54a523f624a5f63269",
+                "7-Zip",
+                11600,
+                Some("7z"),
+            ),
+            (
+                "$rar5$16$38466361001011015181344360681307$15$00000000000000000000000000000000$8$cc7a30583e62676a",
+                "RAR5",
+                13000,
+                Some("rar5"),
+            ),
+            (
+                "$keepass$*2*24569*0*c40432355cce7348c48053ceea0a28e7d18859c4ea47e3a799c6300861f64b95*265dafcc42e1537ff42e97e1e283c70014133be0fe2d420b4d24c6d57c9d2207*a00e20a852694c15aabb074d61b902fa*48dd553fb96f7996635f2414bfe6a1a8429ef0ffb71a1752abbef31853172c35*a44ae659958ad7fae8c8952cb83f3cf03fec2371ce22a8bf7fac1e687af2f249*1*64*5a26ea376cc5afc955104c334571d30486acbac512a94b75ca82a9e31dd97bf7",
+                "KeePass (KDB, KDBX 2/3)",
+                13400,
+                Some("keepass"),
+            ),
+            (
+                "$zip2$*0*1*0*0675369741458183*5dc5*0**36b85538918416712640*$/zip2$",
+                "WinZip AES",
+                13600,
+                Some("zip"),
+            ),
+            (
+                "$ethereum$p*1024*38353131353831333338313138363430*a8b4dfe92687dbc0afeb5dae7863f18964241e96b264f09959903c8c924583fc*0a9252861d1e235994ce33dbca91c98231764d8ecb4950015a8ae20d6415b986",
+                "Ethereum wallet (PBKDF2-SHA256)",
+                15600,
+                Some("ethereum"),
+            ),
+            (
+                "$ethereum$s*262144*8*1*3134313837333434333838303231333633373433323633373534333136363537*73da7f80ec3bd4f2a128c3a815cfb4d576ecb1a9b47024c902e62ea926f7795b*910e0f8dc1f7ba41959e1089bb769f3e919109591913cc33ba03953d7a905efd",
+                "Ethereum wallet (scrypt)",
+                15700,
+                Some("ethereum"),
+            ),
+            (
+                "$ansible$0*0*6b761adc6faeb0cc0bf197d3d4a4a7d3f1682e4b169cae8fa6b459b3214ed41e*426d313c5809d4a80a4b9bc7d4823070*d8bad190c7fbc7c3cb1c60a27abfb0ff59d6fb73178681c7454d94a0f56a4360",
+                "Ansible Vault",
+                16900,
+                Some("ansible"),
+            ),
+            (
+                "SCRAM-SHA-256$4096:IKfxzJ8Nq4PkLJCfgKcPmA==$iRw3qwTp18uaBnsTOEExbtgWdKeBMbSSnZvqD4sdqLQ=:hPciC1CcnBna3szR8Mf3MVc8t0W7QPbIHoMMrh4zRV0=",
+                "PostgreSQL SCRAM-SHA-256",
+                28600,
+                None,
+            ),
+            (
+                "$keepass$*1*50000*124*60eed105dac456cfc37d89d950ca846e*72ffef7c0bc3698b8eca65184774f6cd91a9356d338e5140e47e319a87f5e46a*8725bdfd3580cf054a1564dc724aaffe*8e58cc08af2462ddffe2ee39735ad14b15e8cb96dc05ef70d8e64d475eca7bf5*1*752*71d7e65fb3e20b288da8cd582b5c2bc3b63162eef6894e5e92eea73f711fe86e7a7285d5ac9d5ffd07798b83673b06f34180b7f5f3d05222ebf909c67e6580c646bcb64ad039fcdc6f33178fe475739a562dc78012f6be3104da9af69e0e12c2c9c5cd7134bb99d5278f2738a40155acbe941ff2f88db18daf772c7b5fc1855ff9e93ceb35a1db2c30cabe97a96c58b07c16912b2e095e530cc8c24041e7d4876b842f2e7c6df41d08da8c5c4f2402dd3241c3367b6e6e06cd0fa369934e78a6aab1479756a15264af09e3c8e1037f07a58f70f4bf634737ff58725414db10d7b2f61a7ed69878bc0de8bb99f3795bf9980d87992848cd9b9abe0fa6205a117ab1dd5165cf11ffa10b765e8723251ea0907bbc5f3eef8cf1f08bb89e193842b40c95922f38c44d0c3197033a5c7c926a33687aa71c482c48381baa4a34a46b8a4f78715f42eccbc8df80ee3b43335d92bdeb3bb0667cf6da83a018e4c0cd5803004bf6c300b9bee029246d16bd817ff235fcc22bb8c729929499afbf90bf787e98479db5ff571d3d727059d34c1f14454ff5f0a1d2d025437c2d8db4a7be7b901c067b929a0028fe8bb74fa96cb84831ccd89138329708d12c76bd4f5f371e43d0a2d234e5db2b3d6d5164e773594ab201dc9498078b48d4303dd8a89bf81c76d1424084ebf8d96107cb2623fb1cb67617257a5c7c6e56a8614271256b9dd80c76b6d668de4ebe17574ad617f5b1133f45a6d8621e127fcc99d8e788c535da9f557d91903b4e388108f02e9539a681d42e61f8e2f8b06654d4dec308690902a5c76f55b3d79b7c9a0ce994494bc60eff79ff41debc3f2684f40fc912f09035aae022148238ba6f5cfb92f54a5fb28cbb417ff01f39cc464e95929fba5e19be0251bef59879303063e6392c3a49032af3d03d5c9027868d5d6a187698dd75dfc295d2789a0e6cf391a380cc625b0a49f3084f45558ac273b0bbe62a8614db194983b2e207cef7deb1fa6a0bd39b0215d72bf646b599f187ee0009b7b458bb4930a1aea55222099446a0250a975447ff52",
+                "KeePass (KDB, KDBX 2/3)",
+                13400,
+                Some("keepass"),
+            ),
+        ] {
+            let c = identify(hash);
+            assert_eq!(c.len(), 1, "{hash}");
+            assert_eq!(
+                (c[0].name.as_str(), c[0].hashcat, c[0].john.as_deref()),
+                (name, Some(hashcat), john),
+                "{hash}"
+            );
+        }
+        // Versions with no mode of their own are not guessed.
+        for hash in [
+            "$office$*2003*1*2*3",
+            "$pdf$9*9*256*-1*1",
+            "$keepass$*4*1*2",
+            "$ethereum$w*abc",
+        ] {
+            assert!(identify(hash).is_empty(), "{hash}");
+        }
     }
 
     #[test]

@@ -19,6 +19,7 @@ The pattern table is written from public format specs. Ambiguous lengths return 
 * Covers bcrypt, scrypt, argon2, sha512crypt/sha256crypt/md5crypt, Apache apr1, phpass
 * Covers Django, Cisco, Kerberos, NetNTLMv1/v2, JWT
 * Covers descrypt, LDAP, MSSQL, DCC2, Drupal 7, passlib and Atlassian PBKDF2, sha1crypt
+* Covers MS Office, PDF, 7-Zip, RAR5, WinZip, KeePass, Bitcoin and Ethereum wallets, Ansible Vault, macOS and GRUB 2 PBKDF2, PostgreSQL SCRAM
 * Flags base64-looking strings as encoding, not a hash
 * Reads `md5sum`/`sha*sum`/`b2sum`/`cksum` output and identifies each digest
 * JSON output with `--json`
@@ -183,5 +184,4 @@ repository is public and Pages publishes. See also
 
 ## TODO
 
-* More salted and structured application formats
 * Confidence scoring beyond ordering
