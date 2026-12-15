@@ -19,6 +19,8 @@ All notable changes to this project are kept here. The format follows
 
 - --help and --version exit 1 with an error when stdout can't be written;
   they used to exit 0 with nothing written.
+- A 65536-byte line with a CRLF ending is read; the `\r` was counted toward
+  the line limit and the line was skipped as too long.
 
 ## [0.1.0] - 2026-12-12
 
