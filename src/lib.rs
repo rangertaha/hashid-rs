@@ -237,12 +237,13 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         )]);
     }
 
-    // Django
+    // Django. john's django format wants `$django$*1*` in front, so it
+    // does not load the hash as Django stores it.
     if h.starts_with("pbkdf2_sha256$") {
         return Some(vec![Candidate::new(
             "Django PBKDF2-HMAC-SHA256",
             Some(10000),
-            Some("django"),
+            None,
         )]);
     }
     if h.starts_with("pbkdf2_sha1$") {
@@ -1160,13 +1161,12 @@ mod tests {
     #[test]
     fn django_pbkdf2() {
         let c = identify("pbkdf2_sha256$260000$salt$hashvalue");
-        assert_eq!(c[0].hashcat, Some(10000));
+        assert_eq!((c[0].hashcat, c[0].john.as_deref()), (Some(10000), None));
     }
 
     #[test]
     fn django_other_schemes() {
-        // hashcat 12001 is Atlassian and 3200 is plain bcrypt; john's django
-        // format only takes pbkdf2_sha256.
+        // hashcat 12001 is Atlassian and 3200 is plain bcrypt.
         let c = identify("pbkdf2_sha1$10000$salt$aGFzaA==");
         assert_eq!((c[0].hashcat, c[0].john.as_deref()), (None, None));
         let c =
