@@ -25,6 +25,8 @@ All notable changes to this project are kept here. The format follows
   format only loads the hash with its leading `*`.
 - 16-digit hex no longer names john `lm` for LM half; john's lm format
   doesn't load 16 bare digits.
+- Kerberos AS-REP and pre-auth hashes with AES etypes 17/18 in hashcat's form
+  no longer name john `krb5asrep` or `krb5pa-sha1`, which don't load them.
 
 ## [0.1.0] - 2026-12-12
 
