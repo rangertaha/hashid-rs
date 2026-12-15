@@ -6,31 +6,7 @@ All notable changes to this project are kept here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- --hashcat-only and --john-only list only the candidates hashcat has a mode
-  for or john has a format for.
-- MS Office 2007/2010/2013, PDF (each security handler revision), 7-Zip,
-  RAR5, WinZip AES, KeePass, Bitcoin/Litecoin and Ethereum wallets, Ansible
-  Vault, macOS 10.8+ and GRUB 2 PBKDF2-SHA512 and PostgreSQL SCRAM-SHA-256,
-  each with its hashcat mode and john format.
-
-### Fixed
-
-- --help and --version exit 1 with an error when stdout can't be written;
-  they used to exit 0 with nothing written.
-- A 65536-byte line with a CRLF ending is read; the `\r` was counted toward
-  the line limit and the line was skipped as too long.
-- Bare 40-digit hex no longer names john `mysql-sha1` for MySQL 4.1+; that
-  format only loads the hash with its leading `*`.
-- 16-digit hex no longer names john `lm` for LM half; john's lm format
-  doesn't load 16 bare digits.
-- Kerberos AS-REP and pre-auth hashes with AES etypes 17/18 in hashcat's form
-  no longer name john `krb5asrep` or `krb5pa-sha1`, which don't load them.
-- Django PBKDF2-SHA256 no longer names john `django`, which only loads the
-  hash with `$django$*1*` in front.
-
-## [0.1.0] - 2026-12-12
+## [0.1.0] - 2026-12-15
 
 ### Added
 
@@ -43,6 +19,12 @@ All notable changes to this project are kept here. The format follows
 - Output of `md5sum`, `sha1sum`, `sha256sum` and the other `sha*sum` tools, `b2sum` and `cksum` piped in or read with `--file` is identified by its digest: the GNU form (`<hex>  <file>`, `<hex> *<file>`) and the tagged form of `--tag` and `cksum -a` (`<ALG> (<file>) = <hex>`, including `BLAKE2b-<bits>`, `SHA3-*` and `SM3`), with escaped file names. The candidate a tag names comes first, marked with the tag, when the digest has its length. JSON reports for such lines add `file` and, for the tagged form, `tag`. Lines that are hashes on their own and hash arguments are identified as before.
 - .deb, .rpm and tarballs for x86_64 and aarch64, all with a static musl
   binary, a man page and bash, zsh and fish completions.
+- --hashcat-only and --john-only list only the candidates hashcat has a mode
+  for or john has a format for.
+- MS Office 2007/2010/2013, PDF (each security handler revision), 7-Zip,
+  RAR5, WinZip AES, KeePass, Bitcoin/Litecoin and Ethereum wallets, Ansible
+  Vault, macOS 10.8+ and GRUB 2 PBKDF2-SHA512 and PostgreSQL SCRAM-SHA-256,
+  each with its hashcat mode and john format.
 
 ### Fixed
 
@@ -88,6 +70,18 @@ All notable changes to this project are kept here. The format follows
 - JWTs signed with RSA or ECDSA (RS256, ES256 and the like) no longer name hashcat 16500, which only loads HMAC-signed tokens (HS256/384/512) with a signature of the matching length.
 - HMAC-signed JWTs name the john format that loads them as they are: `hmac-sha256`, `hmac-sha384` or `hmac-sha512`.
 - `cargo install` no longer writes the man page and completions into the crate source directory; they are generated from the built binary at packaging time instead of by a build script.
+- --help and --version exit 1 with an error when stdout can't be written;
+  they used to exit 0 with nothing written.
+- A 65536-byte line with a CRLF ending is read; the `\r` was counted toward
+  the line limit and the line was skipped as too long.
+- Bare 40-digit hex no longer names john `mysql-sha1` for MySQL 4.1+; that
+  format only loads the hash with its leading `*`.
+- 16-digit hex no longer names john `lm` for LM half; john's lm format
+  doesn't load 16 bare digits.
+- Kerberos AS-REP and pre-auth hashes with AES etypes 17/18 in hashcat's form
+  no longer name john `krb5asrep` or `krb5pa-sha1`, which don't load them.
+- Django PBKDF2-SHA256 no longer names john `django`, which only loads the
+  hash with `$django$*1*` in front.
 
 [Unreleased]: https://github.com/rangertaha/hashid-rs/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/rangertaha/hashid-rs/releases/tag/v0.1.0
