@@ -301,6 +301,9 @@ impl<'a, R: Read> Lines<'a, R> {
             };
             if chunk.is_empty() {
                 // End of input; an unterminated last line still counts.
+                if any {
+                    self.check_length(&mut too_long, false);
+                }
                 return Ok(any.then_some(too_long));
             }
             if !any {
@@ -310,7 +313,9 @@ impl<'a, R: Read> Lines<'a, R> {
             let end = chunk.iter().position(|&b| b == b'\n');
             let part = &chunk[..end.unwrap_or(chunk.len())];
             if !too_long {
-                if self.buf.len() + part.len() > MAX_LINE {
+                // One byte over the cap is kept for now: it may be the `\r`
+                // of a CRLF ending, which does not count.
+                if self.buf.len() + part.len() > MAX_LINE + 1 {
                     too_long = true;
                     self.buf.clear();
                     (self.too_long)(self.line);
@@ -321,8 +326,24 @@ impl<'a, R: Read> Lines<'a, R> {
             let used = part.len() + usize::from(end.is_some());
             self.r.consume(used);
             if end.is_some() {
+                self.check_length(&mut too_long, true);
                 return Ok(Some(too_long));
             }
+        }
+    }
+
+    /// At the end of a line, drop the `\r` of a CRLF ending from a line one
+    /// byte over [`MAX_LINE`], or else report the line as too long.
+    fn check_length(&mut self, too_long: &mut bool, newline: bool) {
+        if *too_long || self.buf.len() <= MAX_LINE {
+            return;
+        }
+        if newline && self.buf.last() == Some(&b'\r') {
+            self.buf.pop();
+        } else {
+            *too_long = true;
+            self.buf.clear();
+            (self.too_long)(self.line);
         }
     }
 }
@@ -736,6 +757,32 @@ mod tests {
             lines.buf.capacity()
         );
         assert_eq!(*skipped.borrow(), [3, 5]);
+    }
+
+    #[test]
+    fn lines_cap_does_not_count_a_crlf_ending() {
+        let mut input = Vec::new();
+        input.extend(std::iter::repeat_n(b'x', MAX_LINE)); // line 1: kept
+        input.extend_from_slice(b"\r\n");
+        input.extend(std::iter::repeat_n(b'y', MAX_LINE)); // line 2: skipped
+        input.extend_from_slice(b"\r"); // unterminated, so the \r counts
+        let skipped = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = std::rc::Rc::clone(&skipped);
+        let got: Vec<String> = Lines::new(&input[..], Box::new(move |n| seen.borrow_mut().push(n)))
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].len(), MAX_LINE);
+        assert_eq!(*skipped.borrow(), [2]);
+        // Split across reads, the \r and \n are still taken together.
+        let mut input = vec![b'x'; MAX_LINE + 1];
+        input[MAX_LINE] = b'\r';
+        let r = std::io::Read::chain(&input[..], &b"\nabc\n"[..]);
+        let got: Vec<String> = Lines::new(r, Box::new(|_| panic!("not too long")))
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[1], "abc");
     }
 
     #[test]
