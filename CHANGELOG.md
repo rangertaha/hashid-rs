@@ -6,6 +6,11 @@ All notable changes to this project are kept here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- --hashcat-only and --john-only list only the candidates hashcat has a mode
+  for or john has a format for.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

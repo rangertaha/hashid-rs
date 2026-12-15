@@ -28,6 +28,27 @@ fn bcrypt_single_candidate() {
 }
 
 #[test]
+fn hashcat_only_and_john_only() {
+    cmd()
+        .args(["--hashcat-only", "5f4dcc3b5aa765d61d8327deb882cf99"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("double MD5"))
+        .stdout(predicate::str::contains("hashcat -").not());
+    cmd()
+        .args(["--john-only", "5f4dcc3b5aa765d61d8327deb882cf99"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("MD2"))
+        .stdout(predicate::str::contains("john -").not());
+    cmd()
+        .args(["--hashcat-only", "$y$j9T$abc$def"])
+        .assert()
+        .success()
+        .stdout("  no match\n");
+}
+
+#[test]
 fn json_output() {
     cmd()
         .arg("--json")
