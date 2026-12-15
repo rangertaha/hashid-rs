@@ -14,8 +14,6 @@ concurrency:
 
 jobs:
   build:
-    # Skips while the repository is private; runs once it is public.
-    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -38,7 +36,6 @@ jobs:
           path: docs
 
   deploy:
-    if: ${{ !github.event.repository.private }}
     needs: build
     permissions:
       pages: write
