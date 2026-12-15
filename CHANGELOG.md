@@ -27,6 +27,8 @@ All notable changes to this project are kept here. The format follows
   doesn't load 16 bare digits.
 - Kerberos AS-REP and pre-auth hashes with AES etypes 17/18 in hashcat's form
   no longer name john `krb5asrep` or `krb5pa-sha1`, which don't load them.
+- Django PBKDF2-SHA256 no longer names john `django`, which only loads the
+  hash with `$django$*1*` in front.
 
 ## [0.1.0] - 2026-12-12
 
