@@ -116,7 +116,7 @@ $ sha1sum notes.txt 'my file.txt' | hashid-rs
   RIPEMD-160                       [hashcat 6000] [john ripemd-160]
   Tiger-160                        [hashcat -] [john -]
   Haval-160                        [hashcat -] [john -]
-  MySQL 4.1+ (double SHA1)         [hashcat 300] [john mysql-sha1]
+  MySQL 4.1+ (double SHA1)         [hashcat 300] [john -]
   double SHA1                      [hashcat 4500] [john -]
 
 [2] 9591818c07e900db7e1e0bc4b884c945e6a61b24 (my file.txt)
