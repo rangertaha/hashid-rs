@@ -1,14 +1,24 @@
 NAME := hashid-rs
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-BIN := target/release/$(NAME)
 ASSETS := target/assets
+
+# Set TARGET (e.g. x86_64-unknown-linux-musl) to build and package a static
+# binary for that target instead of the host one.
+TARGET ?=
+ifeq ($(TARGET),)
+BIN := target/release/$(NAME)
+TARGET_FLAG :=
+else
+BIN := target/$(TARGET)/release/$(NAME)
+TARGET_FLAG := --target $(TARGET)
+endif
 
 .PHONY: build test e2e compare assets deb rpm clean fmt clippy all
 
 all: fmt clippy test e2e
 
 build:
-	cargo build --release --locked
+	cargo build --release --locked $(TARGET_FLAG)
 
 fmt:
 	cargo fmt --all -- --check
@@ -34,10 +44,10 @@ assets: build
 	$(BIN) --completions fish > $(ASSETS)/$(NAME).fish
 
 deb: assets
-	cargo deb --no-build --locked
+	cargo deb --no-build --locked $(TARGET_FLAG)
 
 rpm: assets
-	cargo generate-rpm
+	cargo generate-rpm $(TARGET_FLAG)
 
 clean:
 	cargo clean

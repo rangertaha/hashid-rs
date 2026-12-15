@@ -17,7 +17,8 @@ All notable changes to this project are kept here. The format follows
 - Base64-looking strings flagged as encoding, not a hash.
 - JSON output with --json.
 - Output of `md5sum`, `sha1sum`, `sha256sum` and the other `sha*sum` tools, `b2sum` and `cksum` piped in or read with `--file` is identified by its digest: the GNU form (`<hex>  <file>`, `<hex> *<file>`) and the tagged form of `--tag` and `cksum -a` (`<ALG> (<file>) = <hex>`, including `BLAKE2b-<bits>`, `SHA3-*` and `SM3`), with escaped file names. The candidate a tag names comes first, marked with the tag, when the digest has its length. JSON reports for such lines add `file` and, for the tagged form, `tag`. Lines that are hashes on their own and hash arguments are identified as before.
-- Man page and bash, zsh and fish completions in the .deb, .rpm and release tarballs.
+- .deb, .rpm and tarballs for x86_64 and aarch64, all with a static musl
+  binary, a man page and bash, zsh and fish completions.
 
 ### Fixed
 
