@@ -165,7 +165,7 @@ proptest! {
         prop_assert_eq!((asrep_john[0].hashcat, asrep_john[0].john.clone()), (None, s("krb5asrep")));
         for (e, m) in [("17", 19800), ("18", 19900)] {
             let hc = identify(&format!("$krb5pa${e}${user}${realm}${data}"));
-            prop_assert_eq!(hc[0].hashcat, Some(m));
+            prop_assert_eq!((hc[0].hashcat, hc[0].john.clone()), (Some(m), None));
             let jn = identify(&format!("$krb5pa${e}${user}${realm}${salt}${data}"));
             prop_assert_eq!((jn[0].hashcat, jn[0].john.clone()), (None, s("krb5pa-sha1")));
         }

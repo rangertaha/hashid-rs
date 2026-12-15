@@ -284,7 +284,7 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
         if let Some(rest) = h.strip_prefix(prefix) {
             let fields: Vec<&str> = rest.split('$').collect();
             let etype = fields[0];
-            let (mut hashcat, john) = match (kind, etype) {
+            let (mut hashcat, mut john) = match (kind, etype) {
                 ("TGS-REP", "23") => (Some(13100), Some("krb5tgs")),
                 ("TGS-REP", "17") => (Some(19600), None),
                 ("TGS-REP", "18") => (Some(19700), None),
@@ -306,6 +306,17 @@ fn structured(h: &str) -> Option<Vec<Candidate>> {
             };
             if john_only {
                 hashcat = None;
+            }
+            // And the other way round: john loads neither AES form hashcat
+            // writes, AS-REP with the user and realm in fields of their own
+            // (`user$realm$checksum$edata2`) and pre-auth without the salt.
+            let hashcat_only = match (kind, etype) {
+                ("AS-REP", "17" | "18") => fields.len() != 4,
+                ("AS-REQ", "17" | "18") => fields.len() == 4,
+                _ => false,
+            };
+            if hashcat_only {
+                john = None;
             }
             let name = match etype {
                 "17" | "18" | "23" => format!("Kerberos 5 {kind}, etype {etype}"),
@@ -1076,10 +1087,22 @@ mod tests {
             modes("$krb5asrep$23$771adbc2397abddef676742924414f2b$2df6eb2d9c71820dc3fa"),
             (None, s("krb5asrep"))
         );
-        // The hashcat forms keep their modes.
+        // john's AES AS-REP form, which hashcat loads too.
+        assert_eq!(
+            modes(
+                "$krb5asrep$18$EXAMPLE.COMlulu$b49aa3de9314e2d8daafe323$a5245c7f39480a840da0e4c6"
+            ),
+            (Some(32200), s("krb5asrep"))
+        );
+        // The hashcat forms keep their modes; john loads the AES ones in
+        // neither format.
         assert_eq!(
             modes("$krb5pa$18$hashcat$HASHCATDOMAIN.COM$96c289009b05181bfd320629"),
-            (Some(19900), s("krb5pa-sha1"))
+            (Some(19900), None)
+        );
+        assert_eq!(
+            modes("$krb5asrep$17$user$EXAMPLE.COM$a419c4030e555734b06c2629$c09a1421f96eb126"),
+            (Some(32100), None)
         );
         assert_eq!(
             modes("$krb5asrep$23$user@domain.com:3e156ada591263b8aab0965f5aebd837$0074"),
@@ -1196,24 +1219,18 @@ mod tests {
         );
         assert_eq!(
             mode("$krb5asrep$17$user$EXAMPLE.COM$aa$bb"),
-            (Some(32100), s("krb5asrep"))
+            (Some(32100), None)
         );
         assert_eq!(
             mode("$krb5asrep$18$user$EXAMPLE.COM$aa$bb"),
-            (Some(32200), s("krb5asrep"))
+            (Some(32200), None)
         );
         assert_eq!(
             mode("$krb5pa$23$user$realm$salt$aabb"),
             (Some(7500), s("krb5pa-md5"))
         );
-        assert_eq!(
-            mode("$krb5pa$17$user$REALM$aabb"),
-            (Some(19800), s("krb5pa-sha1"))
-        );
-        assert_eq!(
-            mode("$krb5pa$18$user$REALM$aabb"),
-            (Some(19900), s("krb5pa-sha1"))
-        );
+        assert_eq!(mode("$krb5pa$17$user$REALM$aabb"), (Some(19800), None));
+        assert_eq!(mode("$krb5pa$18$user$REALM$aabb"), (Some(19900), None));
     }
 
     #[test]
