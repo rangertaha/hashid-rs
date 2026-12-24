@@ -38,9 +38,9 @@ Download the `.deb`, `.rpm` or tarball for x86_64 or aarch64 from the
 hold a static binary, so they install on any distribution release.
 
 ```bash
-sudo dpkg -i hashid-rs_0.1.0-1_amd64.deb      # or _arm64.deb
+sudo dpkg -i hashid-rs_0.1.1-1_amd64.deb      # or _arm64.deb
 # or
-sudo rpm -i hashid-rs-0.1.0-1.x86_64.rpm      # or .aarch64.rpm
+sudo rpm -i hashid-rs-0.1.1-1.x86_64.rpm      # or .aarch64.rpm
 ```
 
 From crates.io:

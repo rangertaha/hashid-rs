@@ -6,6 +6,15 @@ All notable changes to this project are kept here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
+First release with packages. 0.1.0 was tagged, but its packages were never built. The features are
+listed under 0.1.0 in the [changelog](https://github.com/rangertaha/hashid-rs/blob/main/CHANGELOG.md).
+
+### Changed
+
+- `make` without a target lists the targets.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
@@ -83,5 +92,6 @@ All notable changes to this project are kept here. The format follows
 - Django PBKDF2-SHA256 no longer names john `django`, which only loads the
   hash with `$django$*1*` in front.
 
-[Unreleased]: https://github.com/rangertaha/hashid-rs/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/rangertaha/hashid-rs/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/rangertaha/hashid-rs/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/rangertaha/hashid-rs/releases/tag/v0.1.0
