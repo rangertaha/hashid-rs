@@ -1,14 +1,12 @@
 # hashid-rs
 
 [![Build](https://github.com/rangertaha/hashid-rs/actions/workflows/release.yml/badge.svg)](https://github.com/rangertaha/hashid-rs/actions/workflows/release.yml)
-[![Coverage](https://img.shields.io/endpoint?url=https://rangertaha.github.io/hashid-rs/coverage.json)](https://rangertaha.github.io/hashid-rs/)
-[![Release](https://img.shields.io/github/v/release/rangertaha/hashid-rs)](https://github.com/rangertaha/hashid-rs/releases/latest)
 [![crates.io](https://img.shields.io/crates/v/hashid-rs.svg)](https://crates.io/crates/hashid-rs)
-[![Docs](https://img.shields.io/badge/docs-site-blue.svg)](https://rangertaha.github.io/hashid-rs/)
+[![Docs](https://img.shields.io/badge/docs-guide-blue.svg)](docs/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange.svg)](https://www.rust-lang.org)
 [![Dependencies](https://deps.rs/repo/github/rangertaha/hashid-rs/status.svg)](https://deps.rs/repo/github/rangertaha/hashid-rs)
-[![Downloads](https://img.shields.io/github/downloads/rangertaha/hashid-rs/total)](https://github.com/rangertaha/hashid-rs/releases)
+[![Downloads](https://img.shields.io/crates/d/hashid-rs.svg)](https://crates.io/crates/hashid-rs)
 [![Stars](https://img.shields.io/github/stars/rangertaha/hashid-rs)](https://github.com/rangertaha/hashid-rs/stargazers)
 
 Identifies the likely type of a hash. Takes input as an argument, from a file, or on stdin, and ranks the candidate types with their hashcat mode and John the Ripper format names.
@@ -33,6 +31,14 @@ The pattern table is written from public format specs. Ambiguous lengths return 
 
 ## Installation
 
+From crates.io:
+
+```bash
+cargo install hashid-rs
+```
+
+There is no GitHub release yet. Until there is one, build the packages below with `make deb rpm` (needs cargo-deb and cargo-generate-rpm).
+
 Download the `.deb`, `.rpm` or tarball for x86_64 or aarch64 from the
 [Releases](https://github.com/rangertaha/hashid-rs/releases) page. All of them
 hold a static binary, so they install on any distribution release.
@@ -41,12 +47,6 @@ hold a static binary, so they install on any distribution release.
 sudo dpkg -i hashid-rs_0.1.1-1_amd64.deb      # or _arm64.deb
 # or
 sudo rpm -i hashid-rs-0.1.1-1.x86_64.rpm      # or .aarch64.rpm
-```
-
-From crates.io:
-
-```bash
-cargo install hashid-rs
 ```
 
 From source:

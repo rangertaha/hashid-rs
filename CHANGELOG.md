@@ -94,4 +94,4 @@ listed under 0.1.0 in the [changelog](https://github.com/rangertaha/hashid-rs/bl
 
 [Unreleased]: https://github.com/rangertaha/hashid-rs/compare/v0.1.1...HEAD
 [0.1.1]: https://github.com/rangertaha/hashid-rs/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/rangertaha/hashid-rs/releases/tag/v0.1.0
+[0.1.0]: https://github.com/rangertaha/hashid-rs/tree/v0.1.0
